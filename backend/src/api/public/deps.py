@@ -11,9 +11,12 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from src.api.deps import DbSession
-from src.auth.keycloak import validate_access_token
+from src.auth.keycloak import Claims, validate_access_token
 from src.auth.principal import Principal
-from src.exceptions.exceptions import UnauthorizedError
+from src.config.settings import settings
+from src.db.models.user import UserRole
+from src.exceptions.exceptions import ForbiddenError, UnauthorizedError
+from src.services.deletion import require_active
 from src.services.user_service import get_user
 
 bearer = HTTPBearer(auto_error=False)
@@ -22,35 +25,27 @@ bearer = HTTPBearer(auto_error=False)
 BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
 
 
-def get_principal(credentials: BearerCredentials, db: DbSession) -> Principal:
-    """
-    Authenticate the request and resolve its xenon identity
-
-    Args:
-        credentials: Bearer credentials read from the request, or None when
-            a Bearer credential is not provided
-        db: The database session for this request
-
-    Returns:
-        The authenticated user's Xenon ID and current role
-
-    Raises:
-        UnauthorizedError: The credential is missing or invalid, or no
-            Xenon user is linked to the validated Keycloak identity
-        ServiceUnavailableError: Keycloak's signing keys cannot be fetched
-    """
-
-    if credentials is None:
+def verified_claims(credentials: BearerCredentials) -> Claims:
+    """Verify all user credentials before resolving local state."""
+    if credentials is None or len(credentials.credentials) > 16384:
         raise UnauthorizedError("Bearer authentication is required")
+    return validate_access_token(credentials.credentials)
 
-    subject = validate_access_token(credentials.credentials)
-    user = get_user(db, keycloak_subject=subject)
 
+Identity = Annotated[Claims, Depends(verified_claims)]
+
+
+def get_principal(identity: Identity, db: DbSession) -> Principal:
+    """Resolve current application privileges on every request."""
+    user = get_user(db, keycloak_subject=identity.subject)
+    cfg = settings.config.auth
+    if identity.client == cfg.test_client:
+        if identity.email != cfg.test_email or (user and user.role != UserRole.BASIC):
+            raise ForbiddenError("Only the disposable test user is allowed")
     if user is None:
-        raise UnauthorizedError("No Xenon account linked to this identity")
-
+        raise ForbiddenError("No linked account")
+    require_active(db, user.user_id)
     return Principal(user_id=user.user_id, role=user.role)
 
 
-# The authenticated Xenon identity injected into an endpoint
 PrincipalDep = Annotated[Principal, Depends(get_principal)]

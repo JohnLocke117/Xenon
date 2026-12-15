@@ -9,6 +9,8 @@ is created at import time
 from dataclasses import dataclass
 from functools import lru_cache
 
+from sqlalchemy import URL
+
 from .config_loader import load_config
 from .config_models import Config
 from .secrets_loader import load_secrets
@@ -22,11 +24,24 @@ class Settings:
 
     Attributes:
         config: Configuration values loaded from `config.yaml`
-        secrets: Secrets and Credentials loaded from `backend/.env`
+        secrets: Secrets
     """
 
     config: Config
     secrets: Secrets
+
+    @property
+    def database_url(self) -> str:
+        """Escape database credentials before building a DSN."""
+        db = self.config.database
+        return URL.create(
+            "postgresql+psycopg2",
+            self.secrets.DB_USER,
+            self.secrets.DB_PASSWORD,
+            db.host,
+            db.port,
+            db.name,
+        ).render_as_string(hide_password=False)
 
 
 @lru_cache

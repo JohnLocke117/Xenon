@@ -60,9 +60,9 @@ async def app_exception_handler(request: Request, exc: Exception) -> JSONRespons
     else:
         logger.warning("AppException [%s]: %s", exc.status_code, exc.detail)
 
-    response = problem_response(exc.to_problem(instance=str(request.url)))
+    response = problem_response(exc.to_problem(instance=request.url.path))
 
-    if exc.status_code == 401 and request.url.path.startswith("/api/v1/"):
+    if exc.status_code == 401:
         response.headers["WWW-Authenticate"] = "Bearer"
 
     return response
@@ -91,8 +91,8 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         title="Validation Error",
         status=422,
         detail="Request Validation Failed",
-        instance=str(request.url),
-        errors=exc.errors(),
+        instance=request.url.path,
+        errors=[{"loc": e["loc"], "type": e["type"]} for e in exc.errors()],
     )
 
     return problem_response(problem)
@@ -117,4 +117,4 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
     # Never leak internal details to the client
     safe = AppException()
-    return problem_response(safe.to_problem(instance=str(request.url)))
+    return problem_response(safe.to_problem(instance=request.url.path))

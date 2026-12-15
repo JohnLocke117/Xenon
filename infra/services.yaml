@@ -1,0 +1,66 @@
+services:
+  setup:
+    build: ./infra/setup
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+    volumes:
+      - ./config.yaml:/work/config.yaml:ro
+      - ./scripts/configure.py:/work/configure.py:ro
+      - ./infra/keycloak:/work/infra/keycloak:ro
+      - ./infra/nginx:/work/infra/nginx:ro
+      - ./tmp:/work/tmp
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: xenon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-keycloak.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "xenon"]
+      interval: 3s
+      retries: 25
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.0
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: db
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: xenon_idp
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+      KC_HOSTNAME: http://localhost:8081
+      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:?}
+      KEYCLOAK_MANAGEMENT_CLIENT_SECRET: ${KEYCLOAK_MANAGEMENT_CLIENT_SECRET:?}
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./tmp/keycloak:/opt/keycloak/data/import:ro
+
+  nginx:
+    image: nginx:stable-alpine
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./tmp/nginx:/etc/nginx/conf.d:ro
+      - ./tmp/tls:/run/xenon-tls:ro
+
+volumes:
+  postgres_data:

@@ -103,7 +103,7 @@ def setup_logging(level: str = "INFO") -> None:
                     "propagate": False,
                 },
                 "uvicorn.access": {
-                    "handlers": ["uvicorn_access_console"],
+                    "handlers": [],
                     "level": level,
                     "propagate": False,
                 },

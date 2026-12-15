@@ -1,0 +1,205 @@
+"""Exercise disposable local OIDC, gateway and account deletion without logging tokens."""
+
+import base64
+import hashlib
+import html
+import re
+import secrets
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
+
+import httpx
+import yaml
+
+
+def verify(expire: str) -> None:
+    """Create a unique fixture in the isolated test stack and delete only that fixture."""
+    cfg = yaml.safe_load(Path("config.yaml").read_text())
+    a = cfg["auth"]
+    issuer = a["issuer"]
+    ui = cfg["web"]["url"]
+    assert (
+        issuer == "http://localhost:8081/realms/xenon" and ui == "http://localhost:3000"
+    )
+    env = dict(
+        line.split("=", 1)
+        for service in ("backend", "web")
+        for line in Path(service, ".env").read_text().splitlines()
+        if line and not line.startswith("#") and "=" in line
+    )
+    kc = issuer + "/protocol/openid-connect"
+    gateway = "http://localhost:" + str(cfg["gateway"]["port"])
+    api = gateway + "/api/v1/users/me"
+    client = httpx.Client(timeout=15, trust_env=False)
+    assert client.get(api).status_code == 401
+    assert client.get(gateway + "/auth/provision").status_code == 404
+    assert (
+        client.get(
+            gateway + "/api/v1/health", headers={"Authorization": "Bearer abc.def.ghi"}
+        ).status_code
+        == 401
+    )
+    admin = client.post(
+        kc + "/token",
+        data={
+            "client_id": a["management_client"],
+            "client_secret": env["KEYCLOAK_MANAGEMENT_CLIENT_SECRET"],
+            "grant_type": "client_credentials",
+        },
+    ).json()["access_token"]
+    authorization = {"Authorization": "Bearer " + admin}
+    email = secrets.token_hex(10) + "@example.invalid"
+    password = secrets.token_urlsafe(32)
+    users = "http://localhost:8081/admin/realms/xenon/users"
+    new = client.post(
+        users,
+        headers=authorization,
+        json={
+            "username": email,
+            "email": email,
+            "enabled": True,
+            "firstName": "Fixture",
+            "emailVerified": True,
+            "credentials": [
+                {"type": "password", "temporary": False, "value": password}
+            ],
+        },
+    )
+    assert new.status_code == 201, new.status_code
+    subject = new.headers["location"].split("/")[-1]
+    try:
+        csrf = client.get(ui + "/api/auth/csrf").json()["csrfToken"]
+        page = client.post(
+            ui + "/api/auth/signin/keycloak",
+            data={"csrfToken": csrf, "callbackUrl": ui + "/dashboard"},
+            follow_redirects=True,
+        )
+        assert page.url.host == "localhost" and page.url.port == 8081, page.url.path
+        action = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', page.text)[1])
+        assert action.startswith(issuer + "/")
+        # Simulate browser secure-cookie handling for localhost only.
+        for cookie in client.cookies.jar:
+            cookie.secure = False
+        result = client.post(
+            action,
+            data={"username": email, "password": password},
+            follow_redirects=True,
+        )
+        for cookie in client.cookies.jar:
+            cookie.secure = False
+        verifier = secrets.token_urlsafe(48)
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+            .decode()
+            .rstrip("=")
+        )
+        redirect = ui + "/api/auth/callback/keycloak"
+        code = client.get(
+            kc + "/auth",
+            params={
+                "client_id": a["web_client"],
+                "redirect_uri": redirect,
+                "response_type": "code",
+                "scope": "openid profile email",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            },
+        )
+        tokens = client.post(
+            kc + "/token",
+            data={
+                "client_id": a["web_client"],
+                "client_secret": env["AUTH_KEYCLOAK_SECRET"],
+                "redirect_uri": redirect,
+                "grant_type": "authorization_code",
+                "code_verifier": verifier,
+                "code": parse_qs(urlsplit(code.headers["location"]).query)["code"][0],
+            },
+        ).json()
+        assert email in result.text, (result.status_code, result.url.path)
+        assert client.get(ui + "/api/session").status_code == 200
+        assert client.post(ui + "/api/session").status_code == 403
+        assert (
+            client.post(
+                ui + "/api/session", headers={"Origin": ui, "X-Xenon-Activity": "1"}
+            ).status_code
+            == 200
+        )
+        headers = {"Authorization": "Bearer " + tokens["access_token"]}
+        assert client.get(api, headers=headers).json()["email"] == email
+        assert (
+            client.patch(api, headers=headers, json={"role": "admin"}).status_code
+            == 422
+        )
+        assert (
+            client.patch(api, headers=headers, json={"name": "Updated"}).json()["name"]
+            == "Updated"
+        )
+        assert "Updated" in client.get(ui + "/dashboard").text
+
+        def advance(field: str) -> None:
+            """Move only the disposable session past the selected deadline."""
+            assert field in {
+                "last_activity_at",
+                "absolute_expires_at",
+                "access_expires_at",
+            }
+            sql = (
+                f"UPDATE bff.web_session SET {field}=now()-interval '2 days' "
+                f"WHERE keycloak_subject='{UUID(subject)}'"
+            )
+            subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "xenon_verify-db-1",
+                    "psql",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    cfg["database"]["name"],
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    sql,
+                ],
+                check=True,
+            )
+
+        advance("access_expires_at")
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            responses = list(executor.map(client.get, [ui + "/dashboard"] * 3))
+            assert all("Updated" in r.text for r in responses)
+        sessions = users + "/" + subject + "/sessions"
+        assert client.get(sessions, headers=authorization).raise_for_status().json()
+        advance(expire)
+        assert client.get(ui + "/api/session").status_code == 401
+        for _ in range(a["sweep_seconds"] * 2 + 5):
+            if (
+                not client.get(sessions, headers=authorization)
+                .raise_for_status()
+                .json()
+            ):
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("Keycloak SSO survived the worker deadline")
+        deleted = client.delete(api, headers=headers)
+        assert deleted.status_code == 204, deleted.status_code
+        assert client.get(api, headers=headers).status_code == 403
+        assert client.get(ui + "/api/session").status_code == 401
+        assert (
+            client.get(users + "/" + subject, headers=authorization).status_code == 404
+        )
+    finally:
+        client.delete(users + "/" + subject, headers=authorization)
+        client.close()
+
+
+if __name__ == "__main__":
+    for field in ("last_activity_at", "absolute_expires_at"):
+        verify(field)

@@ -37,7 +37,9 @@ def get_user(db: Session, *, keycloak_subject: str) -> User | None:
     return user
 
 
-def create_user(db: Session, *, keycloak_subject: str, email: str, name: str) -> User:
+def create_user(
+    db: Session, *, keycloak_subject: str, email: str, name: str, verified: bool = False
+) -> User:
     """
     Create a User linked to a Keycloak Identity.
     The caller must commit to DB.
@@ -68,7 +70,11 @@ def create_user(db: Session, *, keycloak_subject: str, email: str, name: str) ->
         raise ValueError("Name cannot be empty")
 
     # Define the User Role
-    role = UserRole.ADMIN if normalised_email in settings.secrets.admin_emails else UserRole.BASIC
+    role = (
+        UserRole.ADMIN
+        if verified and normalised_email in settings.config.auth.admin_emails
+        else UserRole.BASIC
+    )
 
     user = User(keycloak_subject=subject, email=normalised_email, name=normalised_name, role=role)
 

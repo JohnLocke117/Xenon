@@ -67,3 +67,10 @@ class ServiceUnavailableError(AppException):
 
     def __init__(self, detail: str = "Service Unavailable", **kwargs: Any) -> None:
         super().__init__(detail, **kwargs)
+
+
+class ForbiddenError(AppException):
+    """Deny a verified identity access to a Xenon resource."""
+
+    status_code = 403
+    title = "Forbidden"

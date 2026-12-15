@@ -5,6 +5,7 @@ Fetch and cache Keycloak's public signing keys. Check each token before
 returning the identity that Xenon uses to find its local user.
 """
 
+from dataclasses import dataclass
 from functools import lru_cache
 
 import jwt
@@ -13,6 +14,17 @@ from jwt.exceptions import InvalidTokenError, PyJWKClientConnectionError, PyJWKC
 
 from src.config.settings import get_settings
 from src.exceptions.exceptions import ServiceUnavailableError, UnauthorizedError
+
+
+@dataclass(frozen=True, slots=True)
+class Claims:
+    """Trusted subset of the verified access token."""
+
+    subject: str
+    client: str
+    email: str
+    name: str
+    verified: bool
 
 
 @lru_cache
@@ -28,10 +40,15 @@ def get_jwks_client() -> PyJWKClient:
     """
 
     config = get_settings().config.auth
-    return PyJWKClient(config.jwks_url, cache_jwk_set=True, lifespan=300, timeout=5)
+    return PyJWKClient(
+        config.jwks_url,
+        cache_jwk_set=True,
+        lifespan=config.jwks_cache_seconds,
+        timeout=config.timeout_seconds,
+    )
 
 
-def validate_access_token(token: str) -> str:
+def validate_access_token(token: str) -> Claims:
     """
     Validate a Keycloak access token and return its Keycloak User ID
 
@@ -52,6 +69,9 @@ def validate_access_token(token: str) -> str:
     config = get_settings().config.auth
 
     try:
+        header = jwt.get_unverified_header(token)
+        if header.get("alg") != "RS256" or not isinstance(header.get("kid"), str):
+            raise UnauthorizedError("Invalid signing header")
         signing_key = get_jwks_client().get_signing_key_from_jwt(token)
 
         claims = jwt.decode(
@@ -61,13 +81,13 @@ def validate_access_token(token: str) -> str:
             issuer=config.issuer,
             audience=config.audience,
             options={"require": ["exp", "iat", "iss", "aud", "sub"]},
-            leeway=5,
+            leeway=config.clock_skew_seconds,
         )
     except PyJWKClientConnectionError as exc:
         raise ServiceUnavailableError(
             "Authentication verification is temporarily unavailable"
         ) from exc
-    except (InvalidTokenError, PyJWKClientError) as exc:
+    except (InvalidTokenError, PyJWKClientError, TypeError, OverflowError) as exc:
         raise UnauthorizedError("Invalid or expired access token") from exc
 
     subject = claims.get("sub")
@@ -79,4 +99,16 @@ def validate_access_token(token: str) -> str:
     if claims.get("typ") != "Bearer":
         raise UnauthorizedError("An access token is required")
 
-    return subject
+    client = claims.get("azp")
+    allowed = [config.web_client]
+    if config.enable_test_client and not get_settings().config.production:
+        allowed.append(config.test_client)
+    if client not in allowed:
+        raise UnauthorizedError("Unexpected client")
+    email = claims.get("email") or ""
+    name = claims.get("name") or email
+    if not isinstance(email, str) or not isinstance(name, str):
+        raise UnauthorizedError("Invalid profile")
+    return Claims(
+        subject, client, email.strip().lower(), name.strip(), claims.get("email_verified") is True
+    )

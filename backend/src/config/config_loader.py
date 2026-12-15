@@ -5,13 +5,16 @@ Loads the config from the global yaml and validates
 the loaded model defined in `config_models.py`
 """
 
+import os
 from pathlib import Path
 
 import yaml
 
 from .config_models import Config
 
-config_yaml_path = Path(__file__).resolve().parent.parent.parent / "config.yaml"
+config_yaml_path = Path(
+    os.environ.get("XENON_CONFIG", Path(__file__).resolve().parents[3] / "config.yaml")
+)
 
 
 def load_config() -> Config:

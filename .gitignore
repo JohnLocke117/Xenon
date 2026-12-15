@@ -1,2 +1,4 @@
-How-To-Run.md
 .idea
+/tmp/
+/.env
+/infra/.env

@@ -1,27 +1,50 @@
-"""main.py file that serves as FastAPI App Entrypoint
+"""Serve Xenon with migrations and account deletion retries."""
 
-This file initializes our global logging setup,
-and our FastAPI app.
-"""
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 
+import uvicorn
+from alembic.config import Config
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 
+from alembic import command
 from src.api.internal.routers.auth import router as auth_router
-from src.api.public.deps import get_principal
+from src.api.public.deps import get_principal, verified_claims
 from src.api.public.routers.system import router as system_router
 from src.api.public.routers.users import router as users_router
+from src.config.settings import settings
 from src.exceptions.base import AppException
 from src.exceptions.handlers import (
     app_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
+from src.services.deletion import retry_pending
 from src.utils.logging import setup_logging
 
-setup_logging("INFO")
 
-app = FastAPI()
+async def deletion_worker() -> None:
+    """Retry pending account removals without blocking API requests."""
+    while True:
+        await asyncio.to_thread(retry_pending)
+        await asyncio.sleep(settings.config.auth.sweep_seconds)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Tie the deletion worker to the lifetime of the application."""
+    async with asyncio.TaskGroup() as tasks:
+        worker = tasks.create_task(deletion_worker())
+        try:
+            yield
+        finally:
+            worker.cancel()
+
+
+app = FastAPI(openapi_url=None, dependencies=[Depends(verified_claims)], lifespan=lifespan)
 
 # Add the Exception Handlers (in order)
 app.add_exception_handler(AppException, app_exception_handler)
@@ -29,15 +52,21 @@ app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
 
-# Add the Router Instances
-# ---------- Internal Endpoints -----------
 app.include_router(auth_router, prefix="/auth")
-
-# ---------- Public Endpoints -----------
-app.include_router(system_router, prefix="/api/v1")
-
-# ---------- Business Endpoints ----------
 business_router = APIRouter(prefix="/api/v1", dependencies=[Depends(get_principal)])
 
+business_router.include_router(system_router)
 business_router.include_router(users_router)
 app.include_router(business_router)
+
+
+def main() -> None:
+    """Migrate the configured database before accepting requests."""
+    command.upgrade(Config(str(Path(__file__).with_name("alembic.ini"))), "head")
+    setup_logging("INFO")
+    server = settings.config.server
+    uvicorn.run(app, host=server.host, port=server.port, access_log=False, log_config=None)
+
+
+if __name__ == "__main__":
+    main()

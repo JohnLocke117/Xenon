@@ -19,9 +19,7 @@ def require_bff_service(
     """
     Allow requests carrying the configured BFF Service Token
 
-    The token authenticates the calling service. It does not prove that
-    user identity fields in the request body came from Keycloak; the BFF
-    must validate the Keycloak identity before calling this endpoint.
+    The global bearer dependency separately validates the user identity.
     """
 
     expected_token = settings.secrets.BFF_SERVICE_TOKEN

@@ -1,0 +1,42 @@
+resolver 127.0.0.11 valid=10s ipv6=off;
+upstream xenon_api { zone api_upstream 64k; server ${API_HOST}:${API_PORT} ${RESOLVE}; }
+limit_req_zone $binary_remote_addr zone=api:10m rate=${RATE}r/s;
+log_format safe '$remote_addr $request_id $request_method $status';
+server {
+    listen ${PORT} ${TLS};
+    ${SECURITY}
+    server_tokens off;
+    access_log /var/log/nginx/access.log safe;
+    error_log /var/log/nginx/error.log crit;
+    client_max_body_size ${BODY};
+    limit_req_status 429;
+    default_type application/problem+json;
+    add_header X-Request-ID $request_id always;
+    add_header Cache-Control "no-store" always;
+    error_page 413 = @large;
+    error_page 429 = @limited;
+    error_page 502 503 504 = @unavailable;
+    location @large { return 413 '{"status":413,"title":"Request too large"}'; }
+    location @limited { return 429 '{"status":429,"title":"Too many requests"}'; }
+    location @unavailable { return 503 '{"status":503,"title":"Service unavailable"}'; }
+    location @unauthorized {
+        add_header WWW-Authenticate Bearer always;
+        return 401 '{"status":401,"title":"Unauthorized"}';
+    }
+    location /api/v1/ {
+        limit_req zone=api burst=${BURST} nodelay;
+        error_page 401 = @unauthorized;
+        if ($http_authorization !~* "^Bearer [A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$") { return 401; }
+        proxy_pass_request_headers off;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Content-Type $content_type;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout ${TIMEOUT}s;
+        proxy_read_timeout ${TIMEOUT}s;
+        proxy_send_timeout ${TIMEOUT}s;
+        proxy_pass http://xenon_api/api/v1/;
+    }
+    location / { return 404 '{"status":404,"title":"Not found"}'; }
+}
