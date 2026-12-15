@@ -3,7 +3,7 @@
     "version": "0.1.0",
     "private": true,
     "scripts": {
-        "dev": "next dev",
+        "dev": "next dev --hostname localhost",
         "build": "next build",
         "start": "next start",
         "lint": "eslint",
@@ -12,11 +12,14 @@
         "format:check": "prettier --check ."
     },
     "dependencies": {
+        "@types/pg": "^8.23.1",
         "next": "^16.3.8",
         "next-auth": "^5.0.0-beta.32",
+        "pg": "^8.23.1",
         "react": "19.2.8",
         "react-dom": "19.2.8",
-        "server-only": "^0.0.1"
+        "server-only": "^0.0.1",
+        "yaml": "^2.9.1"
     },
     "devDependencies": {
         "@types/node": "^20",

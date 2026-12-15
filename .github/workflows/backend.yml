@@ -40,3 +40,6 @@ jobs:
 
             - name: Mypy
               run: uv run mypy
+
+            - name: Authentication unit tests
+              run: uv run python -m unittest discover -s tests

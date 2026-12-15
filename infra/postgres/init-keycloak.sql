@@ -1,1 +1,14 @@
-CREATE DATABASE keycloak OWNER postgres;
+\getenv api DB_PASSWORD
+\getenv web WEB_DB_PASSWORD
+\getenv kc KC_DB_PASSWORD
+\getenv app POSTGRES_DB
+CREATE ROLE xenon_api LOGIN PASSWORD :'api';
+CREATE ROLE xenon_web LOGIN PASSWORD :'web';
+CREATE ROLE xenon_idp LOGIN PASSWORD :'kc';
+CREATE DATABASE keycloak OWNER xenon_idp;
+REVOKE CONNECT ON DATABASE keycloak FROM PUBLIC;
+GRANT CONNECT ON DATABASE keycloak TO xenon_idp;
+REVOKE CONNECT ON DATABASE :"app" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"app" TO xenon_web,xenon_api;
+ALTER DATABASE :"app" OWNER TO xenon_api;
+GRANT CREATE ON SCHEMA public TO xenon_api;
