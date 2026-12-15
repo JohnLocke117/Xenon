@@ -1,34 +1,84 @@
-# The default stack runs infrastructure only. COMPOSE_PROFILES=app adds UI and API.
-include:
-  - path: infra/services.yaml
-    project_directory: .
-    env_file:
-      - infra/.env
-      - backend/.env
-      - web/.env
-
+# Start infrastructure with docker compose up -d db keycloak nginx.
+# COMPOSE_PROFILES=app also enables the containerised API and UI.
 services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      POSTGRES_DB: xenon
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-keycloak.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "xenon"]
+      interval: 3s
+      retries: 25
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.0
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:?}
+      KEYCLOAK_MANAGEMENT_CLIENT_SECRET: ${KEYCLOAK_MANAGEMENT_CLIENT_SECRET:?}
+      KC_DB: postgres
+      KC_DB_URL_HOST: db
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: xenon_idp
+      KC_HOSTNAME: http://localhost:8081
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./infra/keycloak/xenon-realm.json:/opt/keycloak/data/import/xenon-realm.json:ro
+
+  nginx:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./infra/nginx/api.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/nginx/upstream-${COMPOSE_PROFILES:-local}.conf:/etc/nginx/upstream.conf:ro
+      - ./infra/nginx/${GATEWAY_MODE:-local}.conf:/etc/nginx/listener.conf:ro
+      - ./tmp/tls:/run/xenon-tls:ro
+
   api:
     profiles: [app]
     build: backend
-    env_file: backend/.env
     volumes:
-      - ./tmp/app:/runtime:ro
+      - ./config.yaml:/config.yaml:ro
     environment:
-      XENON_CONFIG: /runtime/docker.yaml
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      KEYCLOAK_MANAGEMENT_CLIENT_SECRET: ${KEYCLOAK_MANAGEMENT_CLIENT_SECRET:?}
+      BFF_SERVICE_TOKEN: ${BFF_SERVICE_TOKEN:?}
+      XENON_CONTAINER: "1"
     depends_on:
-      setup: {condition: service_completed_successfully}
       db: {condition: service_healthy}
       keycloak: {condition: service_started}
 
   ui:
     profiles: [app]
     build: web
-    env_file: web/.env
     environment:
-      XENON_CONFIG: /runtime/docker.yaml
+      WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?}
+      BFF_SERVICE_TOKEN: ${BFF_SERVICE_TOKEN:?}
+      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:?}
+      XENON_CONTAINER: "1"
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./tmp/app:/runtime:ro
+      - ./config.yaml:/config.yaml:ro
     depends_on: [api]
+
+volumes:
+  postgres_data:

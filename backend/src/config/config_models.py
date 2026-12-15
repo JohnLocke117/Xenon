@@ -64,6 +64,7 @@ class AuthConfig(BaseModel):
 class DatabaseConfig(BaseModel):
     """Postgres connection settings."""
 
+    api_user: str
     host: str
     port: PositiveInt
     name: str

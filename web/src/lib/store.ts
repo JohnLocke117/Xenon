@@ -5,12 +5,11 @@ import {
     createCipheriv,
     createDecipheriv,
 } from "node:crypto";
-import { config, secret } from "./config.ts";
+import { config, secret } from "./config";
 
 type Credentials = { access: string; refresh: string; id: string };
 type Row = {
     credentials: string;
-    keycloak_subject: string;
     access_expires_at: Date;
     deadline: Date;
     revoked_at: Date | null;
@@ -18,12 +17,12 @@ type Row = {
 };
 let pool: Pool | undefined;
 function db() {
-    const { host, port, name } = config().database;
+    const { host, port, name, web_user: user } = config().database;
     pool ??= new Pool({
         host,
         port,
         database: name,
-        user: "xenon_web",
+        user,
         password: secret("WEB_DB_PASSWORD"),
         connectionTimeoutMillis: config().web.timeout_seconds * 1000,
     });

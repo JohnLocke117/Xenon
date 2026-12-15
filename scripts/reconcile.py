@@ -6,21 +6,22 @@ from urllib.parse import urlsplit
 
 import httpx
 import yaml
+from dotenv import dotenv_values
 
 
 def reconcile() -> None:
-    """Apply the rendered local realm to an existing development installation."""
+    """Apply the checked-in local realm to an existing development installation."""
     cfg = yaml.safe_load(Path("config.yaml").read_text())
     issuer = urlsplit(cfg["auth"]["issuer"])
     if cfg["production"] or issuer.hostname != "localhost":
         raise ValueError("Local development only")
-    env = dict(
-        line.split("=", 1)
-        for service in ("infra", "backend", "web")
-        for line in Path(service, ".env").read_text().splitlines()
-        if line and not line.startswith("#") and "=" in line
+    env = dotenv_values(".env")
+    realm = json.loads(Path("infra/keycloak/xenon-realm.json").read_text())
+    realm.update(
+        accessTokenLifespan=cfg["auth"]["access_seconds"],
+        ssoSessionIdleTimeout=cfg["auth"]["idle_seconds"],
+        ssoSessionMaxLifespan=cfg["auth"]["absolute_seconds"],
     )
-    realm = json.loads(Path("tmp/keycloak/xenon-realm.json").read_text())
     with httpx.Client(base_url=f"http://{issuer.netloc}", trust_env=False) as client:
         auth = client.post(
             "/realms/master/protocol/openid-connect/token",
@@ -64,6 +65,8 @@ def reconcile() -> None:
         scopes = {s["name"]: s["id"] for s in get("/client-scopes")}
         for spec in realm["clients"]:
             name = spec["clientId"]
+            if name == cfg["auth"]["test_client"]:
+                spec["enabled"] = cfg["auth"]["enable_test_client"]
             if "secret" in spec:
                 spec["secret"] = env[spec["secret"][2:-1]]
             existing = lookup(name)
@@ -90,11 +93,6 @@ def reconcile() -> None:
                     + management,
                     json=[role],
                 ).raise_for_status()
-        test = lookup(cfg["auth"]["test_client"])
-        if test and not cfg["auth"]["enable_test_client"]:
-            client.put(
-                root + "/clients/" + test["id"], json={"enabled": False}
-            ).raise_for_status()
 
 
 if __name__ == "__main__":

@@ -36,11 +36,20 @@ database:
     host: 127.0.0.1
     port: 5432
     name: xenon
+    api_user: xenon_api
+    web_user: xenon_web
 gateway:
     tls: false
     port: 8080
-    timeout_seconds: 30
-    body_size: 1m
-    rate: 20
-    burst: 40
+# Only used when the API and UI run under the optional Compose app profile.
+docker:
+    database:
+        host: db
+    server:
+        host: 0.0.0.0
+    auth:
+        internal_url: http://keycloak:8080
+        jwks_url: http://keycloak:8080/realms/xenon/protocol/openid-connect/certs
+    web:
+        backend_url: http://api:8000
 production: false

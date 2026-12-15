@@ -4,32 +4,30 @@ Use Docker Desktop with a current Docker Compose v2 or newer, uv, and Node.js 22
 
 ## First-time setup
 
-Copy the three environment templates once. The `-n` flag preserves existing files.
+From the repository root, copy the [environment template](.env.example) and install the UI dependencies. The `-n` flag preserves an existing `.env`.
 
 ```sh
-cp -n backend/.env.example backend/.env
-cp -n web/.env.example web/.env
-cp -n infra/.env.example infra/.env
+cp -n .env.example .env
 (cd web && npm ci)
 ```
 
-Fill every blank value before starting Docker. Run `openssl rand -hex 32` once for each new secret. **Use the same BFF_SERVICE_TOKEN in backend/.env and web/.env.** Keep all other secrets independent. Keep the default database username and UI URL.
+Fill each blank in the root `.env` once. For a fresh install, run `openssl rand -hex 32` independently for each blank. Keep the file private and out of Git.
 
-- `backend/.env` supplies the API database credentials and Keycloak management secret.
-- `web/.env` supplies the Auth.js secrets, session database password and encryption key.
-- `infra/.env` supplies the PostgreSQL bootstrap password and Keycloak database and administrator credentials.
+Compose passes each container only the variables listed for that service. The local API and UI read the root file directly. Nginx needs no credentials. Non-secret application settings live in [config.yaml](config.yaml).
 
-Compose reads all three files. No root `.env` is required. Keep the session encryption key stable across restarts. See [existing installations](README.md#existing-installations) before changing credentials for an existing database.
+**Existing installations** should copy existing values into the root file before retiring older service files. Preserve the database passwords, Keycloak client secrets and session encryption key. Remove stale shell exports and old Next.js environment overrides after migration. Restart affected processes after changes. See [existing installations](README.md#existing-installations) for database and Keycloak updates.
 
 ## Daily startup
 
 ### 1. External services
 
 ```sh
-docker compose up -d
+docker compose up -d db keycloak nginx
 ```
 
-This starts PostgreSQL, Keycloak and Nginx. A one-time setup container renders configuration under `tmp/` and exits. An exit code of zero for `setup` is expected. The default configuration leaves the API and UI on your machine.
+All five services are defined in [docker-compose.yaml](docker-compose.yaml). This command starts only PostgreSQL, Keycloak and Nginx. Plain `docker compose up -d` starts the same three services by default. Wait for PostgreSQL to report healthy in `docker compose ps` before starting the backend. The API and UI run locally.
+
+Keycloak imports the [realm definition](infra/keycloak/xenon-realm.json) on first startup. Nginx reads its [gateway configuration](infra/nginx/api.conf) directly. There is no configuration generation step. For changes to an existing realm, see [existing installations](README.md#existing-installations).
 
 ### 2. Backend terminal
 
@@ -67,4 +65,4 @@ Press Ctrl+C in the UI and backend terminals. From the repository root, stop the
 docker compose down
 ```
 
-For startup issues, inspect `docker compose ps -a` and `docker compose logs --tail 50 setup db keycloak nginx`. If npm is unavailable, install Node.js with npm and reopen the terminal.
+For startup issues, inspect `docker compose ps -a` and `docker compose logs --tail 50 db keycloak nginx`. If npm is unavailable, install Node.js with npm and reopen the terminal.

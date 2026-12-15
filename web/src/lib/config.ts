@@ -1,9 +1,16 @@
-import { readFileSync } from "node:fs";
+import "server-only";
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { parse } from "yaml";
 
 type Settings = {
     production: boolean;
-    database: { host: string; port: number; name: string };
+    docker: {
+        database: { host: string };
+        auth: { internal_url: string };
+        web: { backend_url: string };
+    };
+    database: { host: string; port: number; name: string; web_user: string };
     web: { url: string; backend_url: string; timeout_seconds: number };
     auth: {
         issuer: string;
@@ -24,9 +31,12 @@ type Settings = {
 let cached: Settings | undefined;
 export function config(): Settings {
     if (cached) return cached;
-    const value: Settings = parse(
-        readFileSync(process.env.XENON_CONFIG ?? "../config.yaml", "utf8")
-    );
+    const value: Settings = parse(readFileSync("../config.yaml", "utf8"));
+    if (process.env.XENON_CONTAINER === "1") {
+        value.database.host = value.docker.database.host;
+        value.auth.internal_url = value.docker.auth.internal_url;
+        value.web.backend_url = value.docker.web.backend_url;
+    }
     const a = value.auth;
     for (const seconds of [
         a.idle_seconds,
@@ -60,8 +70,29 @@ export function config(): Settings {
     cached = value;
     return value;
 }
-export function secret(name: string) {
-    const value = process.env[name];
+
+const webSecrets = [
+    "AUTH_SECRET",
+    "AUTH_KEYCLOAK_SECRET",
+    "BFF_SERVICE_TOKEN",
+    "SESSION_ENCRYPTION_KEY",
+    "WEB_DB_PASSWORD",
+] as const;
+type WebSecret = (typeof webSecrets)[number];
+
+let credentials: Partial<Record<WebSecret, string>> | undefined;
+
+export function secret(name: WebSecret): string {
+    if (!credentials) {
+        const local: NodeJS.Dict<string> = existsSync("../.env")
+            ? parseEnv(readFileSync("../.env", "utf8"))
+            : {};
+        credentials = {};
+        for (const key of webSecrets) {
+            credentials[key] = process.env[key] ?? local[key];
+        }
+    }
+    const value = credentials[name];
     if (!value || value.length < 32)
         throw Error("Missing or short secret " + name);
     return value;

@@ -14,7 +14,6 @@ with patch.dict(
     {
         name: "x" * 40
         for name in (
-            "DB_USER",
             "DB_PASSWORD",
             "BFF_SERVICE_TOKEN",
             "KEYCLOAK_MANAGEMENT_CLIENT_SECRET",

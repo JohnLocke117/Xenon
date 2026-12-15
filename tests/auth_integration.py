@@ -14,6 +14,7 @@ from uuid import UUID
 
 import httpx
 import yaml
+from dotenv import dotenv_values
 
 
 def verify(expire: str) -> None:
@@ -25,12 +26,7 @@ def verify(expire: str) -> None:
     assert (
         issuer == "http://localhost:8081/realms/xenon" and ui == "http://localhost:3000"
     )
-    env = dict(
-        line.split("=", 1)
-        for service in ("backend", "web")
-        for line in Path(service, ".env").read_text().splitlines()
-        if line and not line.startswith("#") and "=" in line
-    )
+    env = dotenv_values(".env")
     kc = issuer + "/protocol/openid-connect"
     gateway = "http://localhost:" + str(cfg["gateway"]["port"])
     api = gateway + "/api/v1/users/me"

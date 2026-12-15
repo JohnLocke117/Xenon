@@ -13,17 +13,13 @@ jobs:
             - uses: actions/setup-python@v5
               with:
                   python-version: "3.14"
-            - run: pip install pyyaml httpx
+            - run: pip install pyyaml httpx python-dotenv
             - run: |
                   umask 077
-                  shared=$(openssl rand -hex 32)
-                  for service in backend web infra; do
-                      while IFS='=' read -r key value; do
-                          [[ "$key" =~ ^[A-Z_]+$ ]] || continue
-                          if [[ "$key" == BFF_SERVICE_TOKEN ]]; then value="$shared"; fi
-                          printf '%s=%s\n' "$key" "${value:-$(openssl rand -hex 32)}"
-                      done < "$service/.env.example" > "$service/.env"
-                  done
+                  while IFS='=' read -r key value; do
+                      [[ "$key" =~ ^[A-Z_]+$ ]] || continue
+                      printf '%s=%s\n' "$key" "${value:-$(openssl rand -hex 32)}"
+                  done < .env.example > .env
                   docker compose -p xenon_verify up -d --build
                   curl -fsS --retry 40 --retry-all-errors --retry-delay 3 http://localhost:8081/realms/xenon/.well-known/openid-configuration >/dev/null
                   curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://localhost:3000/login >/dev/null
