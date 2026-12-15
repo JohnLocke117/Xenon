@@ -12,6 +12,6 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
     interface JWT {
         xenonUser?: XenonUser;
-        idToken?: string;
+        sessionId?: string;
     }
 }

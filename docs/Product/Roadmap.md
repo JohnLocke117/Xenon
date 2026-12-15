@@ -69,50 +69,17 @@ This document serves as a RoadMap through the lifecycle of this project.
 
 > **v0.1.0**
 >
-> *User account management, authentication, and authorisation*
+> **Account management and authentication**
 >
-> Users sign up and log in with an email address and password. The browser talks only to the BFF. Nginx is the only public path to FastAPI and exposes `/api/v1/*` only. The BFF calls `/auth/*` over a trusted internal connection. FastAPI turns every accepted credential into one Principal (`user_id`, `role`). Business routes authorise from that Principal and do not depend on whether the caller used a UI session or a PAT.
+> - [x] Keycloak OIDC registration, login and logout with Auth.js
+> - [x] Encrypted server-side credentials, refresh and session expiry
+> - [x] Verified access JWTs and database-backed application roles
+> - [x] Protected health, readiness and self-service profile endpoints
+> - [x] Permanent account removal with retry handling
+> - [x] Private FastAPI service and Nginx API gateway
+> - [x] Development device login for direct API testing
+> - [x] Authentication regression tests
 >
-> **Database**
+> **Next pass**
 >
-> - [x] User table: UUID id, unique email, password hash, name, role (`user` | `admin`)
-> - [ ] PAT table: token hash, user id, expiry, revoked_at, created_at
-> - [ ] Alembic migration off the bootstrap users stub
->
-> **Keycloak**
->
-> - [ ] Setup Keycloak as the IdP
-> 
-> **Backend —** `/auth/`* **(not routed by Nginx)**
->
-> - [x] Password hashing
-> - [x] User service (create, read, update, delete)
-> - [x] Bootstrap admin email (config); every other signup is a basic user
-> - [x] Conflict and unauthorized errors
-> - [ ] BFF service credential; `/auth/*` rejects any other caller
-> - [ ] Move user creation off `POST /api/v1/users` to `POST /auth/signup`
-> - [ ] `POST /auth/login` validates email and password, then returns an internal user JWT
->
-> **Backend —** `/api/v1/`* **(Nginx only)**
->
-> - [ ] Principal dependency: internal user JWT or PAT → `user_id` and `role`; return 401 when missing, invalid, expired, or revoked
-> - [ ] Require authentication on every `/api/v1` route, including health and readiness
-> - [ ] `GET`, `PATCH`, `DELETE /api/v1/users/me`, scoped to the authenticated user
-> - [ ] `POST /api/v1/pats` issues a PAT once and stores only its hash
-> - [ ] `DELETE /api/v1/pats/{id}` revokes a PAT owned by the authenticated user
->
-> **Edge**
->
-> - [ ] Nginx reverse proxy as the only public entry to FastAPI
-> - [ ] Nginx proxies `/api/v1/*` and does not expose `/auth/*`
->
-> **Frontend**
->
-> - [ ] BFF session cookie: login stores the internal user JWT; logout clears the session
-> - [ ] BFF calls `/auth/*` with the service credential
-> - [ ] BFF sends the internal user JWT as Bearer on `/api/v1/*`
-> - [ ] Signup page
-> - [ ] Login page
-> - [ ] Home page: “Welcome, {name}”
-> - [ ] PAT create and revoke in the UI
-
+> - [ ] Personal access token creation, listing, authentication and revocation

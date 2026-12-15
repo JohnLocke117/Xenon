@@ -1,2 +1,5 @@
-How-To-Run.md
 .idea
+/tmp/
+.env
+.env.*
+!.env.example

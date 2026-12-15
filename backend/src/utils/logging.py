@@ -8,7 +8,7 @@ from logging.config import dictConfig
 
 class UvicornAccessLogFilter(logging.Filter):
     """
-    Set Uvicorn Access Log level based on Error Code
+    Log request paths without query strings and set the level from the response status.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -16,6 +16,10 @@ class UvicornAccessLogFilter(logging.Filter):
 
         if not isinstance(args, tuple) or len(args) < 5:
             return True
+
+        path = args[2]
+        if isinstance(path, str):
+            record.args = (*args[:2], path.partition("?")[0], *args[3:])
 
         status_code = args[4]
         if not isinstance(status_code, int):

@@ -1,48 +1,45 @@
-"""
-Internal User/Signup HTTP Endpoints
-These are Internal Endpoints, not exposed to the user and used
-only by Services like the UI-BFF
+"""Trusted BFF provisioning using verified Keycloak claims."""
 
-Contains:
-    - User Provision: POST /provision
-"""
+from fastapi import APIRouter, Depends, Response
 
-from fastapi import APIRouter, Depends, status
-
-from src.api.deps import DbSession
+from src.api.deps import DbSession, SettingsDep
 from src.api.internal.deps import require_bff_service
-from src.api.models.user_model import ProvisionRequest, UserResponse
+from src.api.models.user_model import UserResponse
+from src.api.public.deps import Identity
+from src.exceptions.exceptions import ConflictError, ForbiddenError
+from src.services.deletion import require_active
 from src.services.user_service import create_user, get_user
 
 router = APIRouter(dependencies=[Depends(require_bff_service)])
 
 
-@router.post(
-    "/provision",
-    response_model=UserResponse,
-    status_code=status.HTTP_201_CREATED,
-    include_in_schema=False,
-)
-def provision(body: ProvisionRequest, db: DbSession) -> UserResponse:
-    """
-    Provision a User. Create if user doesn't exist.
-
-    Returns:
-        The created user
-
-    Raises:
-        ConflictError: This email is already registered
-    """
-
-    # Get the User
-    user = get_user(db, keycloak_subject=body.keycloak_subject)
-
-    # If User does not exist, create it:
+@router.post("/provision", include_in_schema=False)
+def provision(
+    identity: Identity, db: DbSession, settings: SettingsDep, response: Response
+) -> UserResponse:
+    """Create once per subject, even if login callbacks race."""
+    if (
+        identity.client != settings.config.auth.web_client
+        or not identity.email
+        or not identity.name
+    ):
+        raise ForbiddenError("Invalid provisioning identity")
+    user = get_user(db, keycloak_subject=identity.subject)
     if user is None:
-        user = create_user(
-            db, keycloak_subject=body.keycloak_subject, email=body.email, name=body.name
-        )
-
+        try:
+            user = create_user(
+                db,
+                keycloak_subject=identity.subject,
+                email=identity.email,
+                name=identity.name,
+                verified=identity.verified,
+            )
+            response.status_code = 201
+        except ConflictError:
+            user = get_user(db, keycloak_subject=identity.subject)
+            if user is None:
+                raise
+    require_active(db, user.user_id)
+    profile = UserResponse.model_validate(user)
     db.commit()
-
-    return UserResponse.model_validate(user)
+    return profile

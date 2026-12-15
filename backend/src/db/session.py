@@ -1,6 +1,6 @@
 """
 Define PostgreSQL engine and request-scoped Sessions.
-The Database URL is read from settings.secrets.DATABASE_URL
+The Database URL is read from settings.database_url
 """
 
 from collections.abc import Generator
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.config.settings import settings
 
 # Import the DB URL from the global settings object
-DATABASE_URL = settings.secrets.DATABASE_URL
+DATABASE_URL = settings.database_url
 
 # Create a SQLAlchemy Engine:
 engine = create_engine(url=DATABASE_URL)

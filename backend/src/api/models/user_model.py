@@ -2,19 +2,16 @@
 Pydantic Models for User endpoints
 """
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.db.models.user import UserRole
 
 
-class ProvisionRequest(BaseModel):
-    """
-    Body for POST /auth/provision
-    """
+class UserPatch(BaseModel):
+    """Allow only explicit display name changes."""
 
-    keycloak_subject: str
-    email: str
-    name: str
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=255)
 
 
 class UserResponse(BaseModel):

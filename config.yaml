@@ -1,0 +1,55 @@
+app:
+    name: Xenon
+    version: 0.1.0
+
+server:
+    host: 127.0.0.1
+    port: 8000
+
+auth:
+    issuer: http://localhost:8081/realms/xenon
+    audience: xenon-api
+    jwks_url: http://localhost:8081/realms/xenon/protocol/openid-connect/certs
+    internal_url: http://localhost:8081
+    realm: xenon
+    web_client: xenon-web
+    management_client: xenon-backend
+    test_client: xenon-api-test
+    test_email: api-fixture@example.invalid
+    enable_test_client: false
+    admin_emails: []
+    jwks_cache_seconds: 300
+    timeout_seconds: 5
+    clock_skew_seconds: 5
+    access_seconds: 300
+    idle_seconds: 1800
+    absolute_seconds: 43200
+    refresh_seconds: 60
+    activity_seconds: 30
+    sweep_seconds: 10
+    retry_limit: 10
+web:
+    url: http://localhost:3000
+    backend_url: http://127.0.0.1:8000
+    timeout_seconds: 10
+database:
+    host: 127.0.0.1
+    port: 5432
+    name: xenon
+    api_user: xenon_api
+    web_user: xenon_web
+gateway:
+    tls: false
+    port: 8080
+# Only used when the API and UI run under the optional Compose app profile.
+docker:
+    database:
+        host: db
+    server:
+        host: 0.0.0.0
+    auth:
+        internal_url: http://keycloak:8080
+        jwks_url: http://keycloak:8080/realms/xenon/protocol/openid-connect/certs
+    web:
+        backend_url: http://api:8000
+production: false
