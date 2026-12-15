@@ -3,11 +3,14 @@
 import os
 import time
 import unittest
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import ValidationError
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 with patch.dict(
     os.environ,
@@ -20,10 +23,20 @@ with patch.dict(
         )
     },
 ):
+    from src.api.models.pat_model import PATCreate, PATMetadata
     from src.api.models.user_model import UserPatch
+    from src.api.public.deps import get_principal
     from src.auth.keycloak import validate_access_token
     from src.config.settings import settings
-    from src.exceptions.exceptions import ServiceUnavailableError, UnauthorizedError
+    from src.db.base import Base
+    from src.db.models.user import User, UserRole
+    from src.exceptions.exceptions import (
+        ForbiddenError,
+        NotFoundError,
+        ServiceUnavailableError,
+        UnauthorizedError,
+    )
+    from src.services.pat_service import authenticate_pat, create_pat, list_pats, revoke_pat
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -113,3 +126,64 @@ class DeletionTests(unittest.TestCase):
         with patch("src.services.deletion.remove_identity"):
             self.assertTrue(complete(db, "user"))
         self.assertIn("DELETE FROM users", str(db.execute.call_args.args[0]))
+
+
+class PersonalAccessTokenTests(unittest.TestCase):
+    """Exercise token ownership, metadata and account state."""
+
+    def test_input(self) -> None:
+        """Reject blank names and out-of-range or timezone-naive expiration."""
+        now = datetime.now(UTC)
+        expires = now + timedelta(days=1)
+        self.assertEqual(PATCreate(name=" Laptop ", expires_at=expires).name, "Laptop")
+        for name, expiry in (
+            (" ", expires),
+            ("x" * 256, expires),
+            ("Laptop", now),
+            ("Laptop", now + timedelta(days=91)),
+            ("Laptop", expires.replace(tzinfo=None)),
+        ):
+            with self.subTest(name=name, expires_at=expiry), self.assertRaises(ValidationError):
+                PATCreate(name=name, expires_at=expiry)
+
+    def test_token_lifecycle(self) -> None:
+        """Check owner isolation and current role through the PAT authentication path."""
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            db.execute(text("CREATE TABLE account_deletion (user_id TEXT PRIMARY KEY)"))
+            owner = User(
+                user_id="owner", keycloak_subject="owner", email="a@example.invalid", name="A"
+            )
+            other = User(
+                user_id="other", keycloak_subject="other", email="b@example.invalid", name="B"
+            )
+            db.add_all([owner, other])
+            db.commit()
+            entry, token = create_pat(db, "owner", "Laptop", datetime.now(UTC) + timedelta(days=1))
+            token_id = entry.token_id
+            self.assertRegex(token, r"^xenon_pat_[A-Za-z0-9_-]{43}$")
+            self.assertEqual(len(entry.token_hash), 32)
+            self.assertNotIn(token, PATMetadata.model_validate(entry).model_dump().values())
+            db.commit()
+
+            self.assertEqual(list_pats(db, "other"), [])
+            with self.assertRaises(NotFoundError):
+                revoke_pat(db, "other", token_id)
+            self.assertEqual(get_principal(token, db).role, UserRole.BASIC)
+            owner.role = UserRole.ADMIN
+            db.commit()
+            self.assertEqual(get_principal(token, db).role, UserRole.ADMIN)
+            db.execute(text("INSERT INTO account_deletion VALUES ('owner')"))
+            with self.assertRaises(ForbiddenError):
+                get_principal(token, db)
+            db.rollback()
+
+            for _ in range(2):
+                revoke_pat(db, "owner", token_id)
+                db.commit()
+                with self.assertRaises(UnauthorizedError):
+                    authenticate_pat(db, token)
+            with self.assertRaises(UnauthorizedError):
+                authenticate_pat(db, "xenon_pat_bad")

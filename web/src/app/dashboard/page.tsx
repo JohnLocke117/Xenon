@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { logout } from "@/app/actions/logout";
 import { profile } from "@/lib/backend";
 import { config } from "@/lib/config";
@@ -17,6 +18,9 @@ export default async function DashboardPage() {
             <h1>Hello {user.name}!</h1>
             <p>
                 {user.email} · {user.role}
+            </p>
+            <p>
+                <Link href="/dashboard/pats">Personal access tokens</Link>
             </p>
             <form
                 action={async (data) => {

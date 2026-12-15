@@ -12,7 +12,8 @@ from fastapi.exceptions import RequestValidationError
 
 from alembic import command
 from src.api.internal.routers.auth import router as auth_router
-from src.api.public.deps import get_principal, verified_claims
+from src.api.internal.routers.pats import router as pats_router
+from src.api.public.deps import get_principal
 from src.api.public.routers.system import router as system_router
 from src.api.public.routers.users import router as users_router
 from src.config.settings import settings
@@ -44,7 +45,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             worker.cancel()
 
 
-app = FastAPI(openapi_url=None, dependencies=[Depends(verified_claims)], lifespan=lifespan)
+app = FastAPI(openapi_url=None, lifespan=lifespan)
 
 # Add the Exception Handlers (in order)
 app.add_exception_handler(AppException, app_exception_handler)
@@ -53,6 +54,7 @@ app.add_exception_handler(Exception, unhandled_exception_handler)
 
 
 app.include_router(auth_router, prefix="/auth")
+app.include_router(pats_router, prefix="/auth")
 business_router = APIRouter(prefix="/api/v1", dependencies=[Depends(get_principal)])
 
 business_router.include_router(system_router)
@@ -65,7 +67,7 @@ def main() -> None:
     command.upgrade(Config(str(Path(__file__).with_name("alembic.ini"))), "head")
     setup_logging("INFO")
     server = settings.config.server
-    uvicorn.run(app, host=server.host, port=server.port, access_log=False, log_config=None)
+    uvicorn.run(app, host=server.host, port=server.port, access_log=True, log_config=None)
 
 
 if __name__ == "__main__":

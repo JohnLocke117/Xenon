@@ -15,29 +15,30 @@ export async function sessionId() {
     return token?.sessionId;
 }
 
-async function request(access: string, method: string, name?: string) {
-    const provision = method === "POST";
+async function request(
+    access: string,
+    path: string,
+    method: string,
+    body?: string
+) {
     const web = config().web;
-    return fetch(
-        web.backend_url + (provision ? "/auth/provision" : "/api/v1/users/me"),
-        {
-            method,
-            headers: {
-                Authorization: "Bearer " + access,
-                "Content-Type": "application/json",
-                ...(provision
-                    ? { "X-BFF-Service-Token": secret("BFF_SERVICE_TOKEN") }
-                    : {}),
-            },
-            body: name === undefined ? undefined : JSON.stringify({ name }),
-            cache: "no-store",
-            redirect: "error",
-            signal: AbortSignal.timeout(web.timeout_seconds * 1000),
-        }
-    );
+    return fetch(web.backend_url + path, {
+        method,
+        headers: {
+            Authorization: "Bearer " + access,
+            "Content-Type": "application/json",
+            ...(path.startsWith("/auth/")
+                ? { "X-BFF-Service-Token": secret("BFF_SERVICE_TOKEN") }
+                : {}),
+        },
+        body,
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(web.timeout_seconds * 1000),
+    });
 }
 export async function provisionUser(access: string): Promise<XenonUser> {
-    const response = await request(access, "POST");
+    const response = await request(access, "/auth/provision", "POST");
     if (!response.ok) throw Error("Provisioning failed " + response.status);
     return response.json();
 }
@@ -48,7 +49,12 @@ export async function profile(
     const id = await sessionId();
     const session = id && (await resolveSession(id, "access"));
     if (!session) redirect("/login?expired=1");
-    const response = await request(session.access, method, name);
+    const response = await request(
+        session.access,
+        "/api/v1/users/me",
+        method,
+        name === undefined ? undefined : JSON.stringify({ name })
+    );
     if (response.status === 401 || response.status === 403) {
         await revoke(id);
         redirect("/login?expired=1");
@@ -60,4 +66,38 @@ export async function profile(
         );
     }
     return { response, deadline: session.deadline };
+}
+
+type PATRequest =
+    | { method: "GET" }
+    | { method: "POST"; body: string }
+    | { method: "DELETE"; tokenId: string };
+
+export async function patRequest(operation: PATRequest) {
+    const id = await sessionId();
+    const session = id && (await resolveSession(id, "access"));
+    if (!session)
+        return { response: new Response(null, { status: 401 }), deadline: 0 };
+    let path = "/auth/pats";
+    if (operation.method === "DELETE") {
+        if (!/^pat_[0-9a-f]{32}$/.test(operation.tokenId))
+            return {
+                response: new Response(null, { status: 404 }),
+                deadline: session.deadline,
+            };
+        path += "/" + operation.tokenId;
+    }
+    const response = await request(
+        session.access,
+        path,
+        operation.method,
+        operation.method === "POST" ? operation.body : undefined
+    );
+    if (response.status === 401) await revoke(id);
+    return { response, deadline: session.deadline };
+}
+
+export async function loadPATPage() {
+    const result = await patRequest({ method: "GET" });
+    return { ...result, now: Date.now() };
 }

@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -23,9 +24,14 @@ def verify(expire: str) -> None:
     a = cfg["auth"]
     issuer = a["issuer"]
     ui = cfg["web"]["url"]
-    assert (
-        issuer == "http://localhost:8081/realms/xenon" and ui == "http://localhost:3000"
+    issuer_url = urlsplit(issuer)
+    ui_url = urlsplit(ui)
+    assert (issuer_url.scheme, issuer_url.hostname, issuer_url.path) == (
+        "http",
+        "localhost",
+        "/realms/xenon",
     )
+    assert (ui_url.scheme, ui_url.hostname, ui_url.path) == ("http", "localhost", "")
     env = dotenv_values(".env")
     kc = issuer + "/protocol/openid-connect"
     gateway = "http://localhost:" + str(cfg["gateway"]["port"])
@@ -33,6 +39,8 @@ def verify(expire: str) -> None:
     client = httpx.Client(timeout=15, trust_env=False)
     assert client.get(api).status_code == 401
     assert client.get(gateway + "/auth/provision").status_code == 404
+    assert client.get(gateway + "/auth/pats").status_code == 404
+    assert client.get(ui + "/api/pats").status_code == 401
     assert (
         client.get(
             gateway + "/api/v1/health", headers={"Authorization": "Bearer abc.def.ghi"}
@@ -50,7 +58,7 @@ def verify(expire: str) -> None:
     authorization = {"Authorization": "Bearer " + admin}
     email = secrets.token_hex(10) + "@example.invalid"
     password = secrets.token_urlsafe(32)
-    users = "http://localhost:8081/admin/realms/xenon/users"
+    users = f"http://{issuer_url.netloc}/admin/realms/xenon/users"
     new = client.post(
         users,
         headers=authorization,
@@ -74,7 +82,9 @@ def verify(expire: str) -> None:
             data={"csrfToken": csrf, "callbackUrl": ui + "/dashboard"},
             follow_redirects=True,
         )
-        assert page.url.host == "localhost" and page.url.port == 8081, page.url.path
+        assert page.url.host == "localhost" and page.url.port == issuer_url.port, (
+            page.url.path
+        )
         action = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', page.text)[1])
         assert action.startswith(issuer + "/")
         # Simulate browser secure-cookie handling for localhost only.
@@ -137,17 +147,8 @@ def verify(expire: str) -> None:
         )
         assert "Updated" in client.get(ui + "/dashboard").text
 
-        def advance(field: str) -> None:
-            """Move only the disposable session past the selected deadline."""
-            assert field in {
-                "last_activity_at",
-                "absolute_expires_at",
-                "access_expires_at",
-            }
-            sql = (
-                f"UPDATE bff.web_session SET {field}=now()-interval '2 days' "
-                f"WHERE keycloak_subject='{UUID(subject)}'"
-            )
+        def execute_fixture_sql(sql: str) -> None:
+            """Update fixture data in the isolated database."""
             subprocess.run(
                 [
                     "docker",
@@ -165,6 +166,73 @@ def verify(expire: str) -> None:
                 ],
                 check=True,
             )
+
+        def advance(field: str) -> None:
+            """Move only the disposable session past the selected deadline."""
+            assert field in {
+                "last_activity_at",
+                "absolute_expires_at",
+                "access_expires_at",
+            }
+            execute_fixture_sql(
+                f"UPDATE bff.web_session SET {field}=now()-interval '2 days' "
+                f"WHERE keycloak_subject='{UUID(subject)}'"
+            )
+
+        pat_api = ui + "/api/pats"
+        mutation = {"Origin": ui, "X-Xenon-PAT": "1"}
+        spec = {
+            "name": "Integration fixture",
+            "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        }
+        assert client.post(pat_api, json=spec).status_code == 403
+        assert client.get(ui + "/dashboard/pats").status_code == 200
+
+        def issue_pat() -> tuple[str, dict[str, str]]:
+            created = client.post(pat_api, headers=mutation, json=spec)
+            assert created.status_code == 201, created.status_code
+            assert created.headers["cache-control"] == "no-store"
+            token = created.json()
+            assert re.fullmatch(r"xenon_pat_[A-Za-z0-9_-]{43}", token["token"])
+            return token["token_id"], {"Authorization": "Bearer " + token["token"]}
+
+        pat_id, pat_headers = issue_pat()
+        listing = client.get(pat_api).raise_for_status().json()
+        assert [entry["token_id"] for entry in listing] == [pat_id]
+        assert all(
+            set(entry) == {"token_id", "name", "created_at", "expires_at", "revoked_at"}
+            for entry in listing
+        )
+        assert (
+            client.get(api, headers=pat_headers).raise_for_status().json()["email"]
+            == email
+        )
+        assert client.delete(api, headers=pat_headers).status_code == 401
+        execute_fixture_sql(
+            f"UPDATE users SET role='admin' WHERE keycloak_subject='{UUID(subject)}'"
+        )
+        assert (
+            client.get(api, headers=pat_headers).raise_for_status().json()["role"]
+            == "admin"
+        )
+        assert client.delete(f"{pat_api}/{pat_id}").status_code == 403
+        for _ in range(2):
+            assert (
+                client.delete(f"{pat_api}/{pat_id}", headers=mutation).status_code
+                == 204
+            )
+        assert client.get(api, headers=pat_headers).status_code == 401
+        assert client.get(pat_api).raise_for_status().json()[0]["revoked_at"]
+
+        expired_pat_id, expired_headers = issue_pat()
+        assert re.fullmatch(r"pat_[0-9a-f]{32}", expired_pat_id)
+        execute_fixture_sql(
+            "UPDATE personal_access_tokens SET expires_at=now()-interval '1 second' "
+            f"WHERE token_id='{expired_pat_id}' AND user_id=(SELECT user_id FROM users "
+            f"WHERE keycloak_subject='{UUID(subject)}')"
+        )
+        assert client.get(api, headers=expired_headers).status_code == 401
+        _, live_pat_headers = issue_pat()
 
         advance("access_expires_at")
         with ThreadPoolExecutor(max_workers=3) as executor:
@@ -187,6 +255,7 @@ def verify(expire: str) -> None:
         deleted = client.delete(api, headers=headers)
         assert deleted.status_code == 204, deleted.status_code
         assert client.get(api, headers=headers).status_code == 403
+        assert client.get(api, headers=live_pat_headers).status_code == 401
         assert client.get(ui + "/api/session").status_code == 401
         assert (
             client.get(users + "/" + subject, headers=authorization).status_code == 404

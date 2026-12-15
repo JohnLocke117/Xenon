@@ -6,7 +6,7 @@ from fastapi import APIRouter, Response
 
 from src.api.deps import DbSession
 from src.api.models.user_model import UserPatch, UserResponse
-from src.api.public.deps import PrincipalDep
+from src.api.public.deps import KeycloakPrincipalDep, PrincipalDep
 from src.db.models.user import User
 from src.exceptions.exceptions import UnauthorizedError
 from src.services.deletion import request_deletion
@@ -49,6 +49,6 @@ def update_me(body: UserPatch, principal: PrincipalDep, db: DbSession) -> UserRe
 
 
 @router.delete("/users/me", status_code=204, responses={202: {"description": "Deletion pending"}})
-def delete_me(principal: PrincipalDep, db: DbSession) -> Response:
+def delete_me(principal: KeycloakPrincipalDep, db: DbSession) -> Response:
     """Permanently remove the caller's Xenon and Keycloak accounts."""
     return Response(status_code=204 if request_deletion(db, principal.user_id) else 202)
