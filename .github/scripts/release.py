@@ -18,6 +18,9 @@ if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", REPO) or REPO.split("/")[1
 API = f"https://api.github.com/repos/{REPO}"
 VERSION = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
+SKIPPED_RELEASE_COMMITS = {
+    "1f9003d5fa28683bbcdd610c29eeb8dfe40690ab": "Candidate digest artifacts are invalid",
+}
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -287,6 +290,9 @@ def main():
             sha for sha in eligible if commits.index(sha) > commits.index(last_sha)
         ]
     for sha in eligible:
+        if sha in SKIPPED_RELEASE_COMMITS:
+            print(f"Skipping release for {sha}: {SKIPPED_RELEASE_COMMITS[sha]}")
+            continue
         drafts = [
             item
             for item in all_releases

@@ -103,6 +103,19 @@ class ReleaseTests(unittest.TestCase):
                 [call.args[0] for call in publish.call_args_list], [first, second]
             )
 
+    def test_backlog_skips_blocked_release_and_still_checks_next_commit(self):
+        blocked = "1f9003d5fa28683bbcdd610c29eeb8dfe40690ab"
+        next_commit = "b" * 40
+        present = unittest.mock.Mock(returncode=0)
+        with (
+            patch.object(release, "command", side_effect=["", blocked + "\n" + next_commit]),
+            patch.object(release, "releases", return_value=[]),
+            patch.object(release.subprocess, "run", return_value=present),
+            patch.object(release, "publish", return_value=False) as publish,
+        ):
+            release.main()
+            publish.assert_called_once_with(next_commit, None, None, None)
+
 
 if __name__ == "__main__":
     unittest.main()

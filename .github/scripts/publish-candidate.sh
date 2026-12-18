@@ -2,7 +2,8 @@
 set -euo pipefail
 
 component="$1"
-image="ghcr.io/${REPOSITORY,,}-$component:sha-$COMMIT_SHA"
+repository="ghcr.io/$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')-$component"
+image="$repository:sha-$COMMIT_SHA"
 echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
 inspection=$(docker buildx imagetools inspect "$image" 2>&1) && exists=true || exists=false
@@ -15,11 +16,17 @@ if [[ "$exists" == true ]]; then
     exit 1
   fi
 else
-  if [[ "${inspection,,}" != *"not found"* && "${inspection,,}" != *"manifest unknown"* ]]; then
+  if ! printf '%s\n' "$inspection" | grep -Eqi 'not found|manifest unknown'; then
     echo "Unable to check candidate tag: $inspection" >&2
     exit 1
   fi
   docker tag "xenon-$component:candidate" "$image"
   docker push "$image"
 fi
-docker image inspect "$image" --format '{{index .RepoDigests 0}}' > "candidate-$component.txt"
+# Record the registry's top-level manifest digest, which Release verifies.
+digest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image")
+if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  echo "Invalid registry digest for $image" >&2
+  exit 1
+fi
+printf '%s@%s\n' "$repository" "$digest" > "candidate-$component.txt"
