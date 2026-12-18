@@ -23,5 +23,9 @@ RUN apt-get update \
 COPY --from=build /app/.venv ./.venv
 COPY . .
 
+RUN groupadd --gid 10001 xenon \
+    && useradd --uid 10001 --gid 10001 --no-create-home --no-log-init xenon
+USER 10001:10001
+
 EXPOSE 8000
 CMD ["python", "main.py"]
