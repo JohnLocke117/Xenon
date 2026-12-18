@@ -20,6 +20,5 @@ trap cleanup EXIT
 docker tag "xenon-$component:candidate" "$project-$target:latest"
 docker compose --env-file infra/.env -p "$project" build "$other"
 docker compose --env-file infra/.env -p "$project" up -d --no-build
-curl -fsS --retry 40 --retry-all-errors --retry-delay 3 http://localhost:8081/realms/xenon/.well-known/openid-configuration >/dev/null
-curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://localhost:3000/login >/dev/null
+bash .github/scripts/wait-for-integration.sh
 python tests/auth_integration.py

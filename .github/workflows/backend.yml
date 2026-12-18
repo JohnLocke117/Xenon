@@ -31,6 +31,7 @@ jobs:
       - run: uv sync --frozen --dev
         working-directory: backend
       - run: uv run --frozen --no-sync --no-build ruff check . && uv run --frozen --no-sync --no-build ruff format --check . && uv run --frozen --no-sync --no-build mypy
+        working-directory: backend
       - run: |
           uv run --frozen --no-sync --no-build coverage run -m unittest discover -s tests
           uv run --frozen --no-sync --no-build coverage report
@@ -60,8 +61,7 @@ jobs:
         run: |
           bash .github/scripts/setup-test-env.sh
           docker compose --env-file infra/.env -p xenon_verify up -d --build
-          curl -fsS --retry 40 --retry-all-errors --retry-delay 3 http://localhost:8081/realms/xenon/.well-known/openid-configuration >/dev/null
-          curl -fsS --retry 20 --retry-all-errors --retry-delay 2 http://localhost:3000/login >/dev/null
+          bash .github/scripts/wait-for-integration.sh
           python tests/auth_integration.py
       - if: always()
         run: docker compose --env-file infra/.env -p xenon_verify down --volumes
