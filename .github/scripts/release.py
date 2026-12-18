@@ -13,6 +13,8 @@ import zipfile
 
 REPO = os.environ["GITHUB_REPOSITORY"]
 TOKEN = os.environ["GH_TOKEN"]
+if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", REPO) or REPO.split("/")[1] in {".", ".."}:
+    raise ValueError("Invalid GitHub repository name")
 API = f"https://api.github.com/repos/{REPO}"
 VERSION = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
@@ -20,6 +22,8 @@ DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise ValueError("Non-HTTPS artifact redirect")
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if (
             redirected
@@ -31,6 +35,12 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def api(path, method="GET", payload=None):
+    route = path.partition("?")[0]
+    if not re.fullmatch(
+        r"/(?:releases(?:/[0-9]+)?|actions/(?:workflows/(?:backend|web)\.yml/runs|runs/[0-9]+/artifacts))",
+        route,
+    ):
+        raise ValueError("Unexpected GitHub API endpoint")
     data = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request(
         API + path,
@@ -112,8 +122,11 @@ def candidate(run, component, sha):
     ]
     if len(matching) != 1:
         raise RuntimeError(f"Missing or ambiguous {component} artifact for {sha}")
+    artifact_id = matching[0]["id"]
+    if type(artifact_id) is not int or artifact_id < 1:
+        raise ValueError("Invalid artifact ID")
     request = urllib.request.Request(
-        matching[0]["archive_download_url"],
+        f"{API}/actions/artifacts/{artifact_id}/zip",
         headers={
             "Authorization": f"Bearer {TOKEN}",
             "Accept": "application/vnd.github+json",

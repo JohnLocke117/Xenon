@@ -22,6 +22,12 @@ Create a personal access token in the web dashboard to call the public API. Trea
 
 Run `uv run python -m unittest discover -s tests` in backend with the PostgreSQL build dependencies installed. Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm run build` in web. The [integration workflow](.github/workflows/backend.yml) uses an isolated Compose project, creates disposable users and deletes them. Stop competing localhost services before running it.
 
+To measure application coverage, run `uv run coverage run -m unittest discover -s tests`
+followed by `uv run coverage report` in `backend/`. In `web/`, run
+`npm run test:coverage`. CI passes the backend XML and web LCOV reports to
+the corresponding SonarQube Cloud jobs. Local coverage covers the full
+application scope, while SonarQube applies its quality gate to new code.
+
 See [authentication architecture](docs/Engineering/High-Level-Architecture.md) for deployment boundaries and operational recovery.
 
 For local API TLS, mount your trusted localhost certificate chain and private key as `tmp/tls/fullchain.pem` and `tmp/tls/privkey.pem`, restrict key permissions, run `GATEWAY_MODE=tls docker compose --env-file infra/.env up -d nginx`. Keep GATEWAY_MODE set for subsequent Compose commands. Use HTTPS for gateway requests in that configuration.

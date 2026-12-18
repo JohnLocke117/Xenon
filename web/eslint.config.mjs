@@ -7,7 +7,13 @@ const eslintConfig = [
     ...nextTypescript,
     eslintConfigPrettier,
     {
-        ignores: [".next/**", "out/**", "build/**", "next-env.d.ts"],
+        ignores: [
+            ".next/**",
+            "out/**",
+            "build/**",
+            "coverage/**",
+            "next-env.d.ts",
+        ],
     },
 ];
 
