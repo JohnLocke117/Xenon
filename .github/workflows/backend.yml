@@ -113,18 +113,8 @@ jobs:
           -r .github/scripts/integration-requirements.txt
       - name: Integration test with backend candidate
         run: bash .github/scripts/image-integration.sh backend
-      - name: Report vulnerabilities
-        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
-        with:
-          image-ref: xenon-backend:candidate
-          format: table
-          exit-code: '0'
-      - uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
-        with:
-          image-ref: xenon-backend:candidate
-          format: table
-          exit-code: '1'
-          severity: CRITICAL
+      - name: Scan image and enforce vulnerability gate
+        run: bash .github/scripts/scan-image.sh xenon-backend:candidate
       - name: Publish candidate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
