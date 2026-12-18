@@ -15,7 +15,7 @@ def reconcile() -> None:
     issuer = urlsplit(cfg["auth"]["issuer"])
     if cfg["production"] or issuer.hostname != "localhost":
         raise ValueError("Local development only")
-    env = dotenv_values(".env")
+    env = dotenv_values("infra/.env")
     realm = json.loads(Path("infra/keycloak/xenon-realm.json").read_text())
     realm.update(
         accessTokenLifespan=cfg["auth"]["access_seconds"],
@@ -65,8 +65,6 @@ def reconcile() -> None:
         scopes = {s["name"]: s["id"] for s in get("/client-scopes")}
         for spec in realm["clients"]:
             name = spec["clientId"]
-            if name == cfg["auth"]["test_client"]:
-                spec["enabled"] = cfg["auth"]["enable_test_client"]
             if "secret" in spec:
                 spec["secret"] = env[spec["secret"][2:-1]]
             existing = lookup(name)

@@ -25,6 +25,8 @@ package = false
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
+    "httpx>=0.29.0",
     "mypy>=2.3.1",
     "ruff>=0.16.1",
     "types-pyyaml>=6.0.12.20260906",
@@ -70,3 +72,12 @@ exclude = ["alembic/versions/"]
 plugins = [
     "pydantic.mypy",
 ]
+
+[tool.coverage.run]
+branch = true
+relative_files = true
+source = ["."]
+
+[tool.coverage.report]
+include = ["src/*", "main.py"]
+fail_under = 81

@@ -32,7 +32,7 @@ def verify(expire: str) -> None:
         "/realms/xenon",
     )
     assert (ui_url.scheme, ui_url.hostname, ui_url.path) == ("http", "localhost", "")
-    env = dotenv_values(".env")
+    env = dotenv_values("infra/.env")
     kc = issuer + "/protocol/openid-connect"
     gateway = "http://localhost:" + str(cfg["gateway"]["port"])
     api = gateway + "/api/v1/users/me"
@@ -41,11 +41,11 @@ def verify(expire: str) -> None:
     assert client.get(gateway + "/auth/provision").status_code == 404
     assert client.get(gateway + "/auth/pats").status_code == 404
     assert client.get(ui + "/api/pats").status_code == 401
-    assert (
-        client.get(
-            gateway + "/api/v1/health", headers={"Authorization": "Bearer abc.def.ghi"}
-        ).status_code
-        == 401
+    rejected = client.get(
+        gateway + "/api/v1/health", headers={"Authorization": "Bearer abc.def.ghi"}
+    )
+    assert rejected.status_code == 401, (
+        f"Gateway should reject the malformed bearer token, got HTTP {rejected.status_code}"
     )
     admin = client.post(
         kc + "/token",

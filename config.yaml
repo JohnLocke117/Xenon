@@ -14,9 +14,6 @@ auth:
     realm: xenon
     web_client: xenon-web
     management_client: xenon-backend
-    test_client: xenon-api-test
-    test_email: api-fixture@example.invalid
-    enable_test_client: false
     admin_emails: []
     jwks_cache_seconds: 300
     timeout_seconds: 5

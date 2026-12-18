@@ -97,6 +97,12 @@ class AuthenticationTests(unittest.TestCase):
         with self.assertRaises(ServiceUnavailableError):
             validate_access_token(self.token())
 
+    def test_retired_device_client_is_rejected(self) -> None:
+        """Previously issued device-flow tokens must no longer authenticate."""
+        self.claims["azp"] = "xenon-api-test"
+        with self.assertRaises(UnauthorizedError):
+            validate_access_token(self.token())
+
     def test_profile(self) -> None:
         """Validate allowed fields at the API boundary."""
         for payload in ({"name": " "}, {"name": "x", "role": "admin"}, {"user_id": "other"}, {}):

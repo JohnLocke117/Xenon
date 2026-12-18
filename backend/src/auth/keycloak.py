@@ -100,10 +100,7 @@ def validate_access_token(token: str) -> Claims:
         raise UnauthorizedError("An access token is required")
 
     client = claims.get("azp")
-    allowed = [config.web_client]
-    if config.enable_test_client and not get_settings().config.production:
-        allowed.append(config.test_client)
-    if client not in allowed:
+    if client != config.web_client:
         raise UnauthorizedError("Unexpected client")
     email = claims.get("email") or ""
     name = claims.get("name") or email

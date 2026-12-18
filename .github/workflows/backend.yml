@@ -1,45 +1,205 @@
 name: Backend CI
-
 on:
-    push:
-        branches:
-            - main
-            - dev
-        paths:
-            - "backend/**"
-            - ".github/workflows/backend.yml"
-    pull_request:
-
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      fork_pr:
+        description: Fork pull request number for trusted Sonar review
+        required: false
+        type: string
+permissions:
+  contents: read
 jobs:
-    lint:
-        runs-on: ubuntu-latest
-        defaults:
-            run:
-                working-directory: backend
-
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v4
-
-            - name: Install uv
-              uses: astral-sh/setup-uv@v6
-
-            - name: Setup Python
-              uses: actions/setup-python@v5
-              with:
-                  python-version: "3.14"
-
-            - name: Install dependencies
-              run: uv sync --dev
-
-            - name: Ruff Lint
-              run: uv run ruff check .
-
-            - name: Ruff Format
-              run: uv run ruff format --check .
-
-            - name: Mypy
-              run: uv run mypy
-
-            - name: Authentication unit tests
-              run: uv run python -m unittest discover -s tests
+  checks:
+    name: Backend checks
+    if: github.event_name != 'workflow_dispatch' || inputs.fork_pr == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+      - run: python -m unittest discover -s .github/scripts -p 'test_*.py'
+      - run: uv sync --frozen --dev
+        working-directory: backend
+      - run: uv run --frozen --no-sync --no-build ruff check . && uv run --frozen --no-sync --no-build ruff format --check . && uv run --frozen --no-sync --no-build mypy
+        working-directory: backend
+      - run: |
+          uv run --frozen --no-sync --no-build coverage run -m unittest discover -s tests
+          uv run --frozen --no-sync --no-build coverage report
+          uv run --frozen --no-sync --no-build coverage xml
+        working-directory: backend
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: error
+  integration:
+    name: Authentication integration
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROFILES: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'
+      - run: >-
+          python -m pip install --only-binary :all: --require-hashes
+          -r .github/scripts/integration-requirements.txt
+      - name: Authentication integration
+        run: |
+          bash .github/scripts/setup-test-env.sh
+          docker compose --env-file infra/.env -p xenon_verify up -d --build
+          bash .github/scripts/wait-for-integration.sh
+          python tests/auth_integration.py
+      - if: always()
+        run: docker compose --env-file infra/.env -p xenon_verify down --volumes
+  sonar:
+    name: Backend Sonar
+    needs: [checks, integration]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: backend-coverage
+          path: backend
+      - uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: backend
+          args: >-
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_BACKEND_PROJECT_KEY }}
+            -Dsonar.inclusions=src/**,main.py
+            -Dsonar.python.coverage.reportPaths=coverage.xml
+            -Dsonar.qualitygate.wait=true
+  image:
+    name: Backend image
+    concurrency:
+      group: backend-image-${{ github.sha }}
+      queue: max
+    needs: [checks, integration, sonar]
+    if: always() && needs.checks.result == 'success' && needs.integration.result == 'success' && (needs.sonar.result == 'success' || (needs.sonar.result == 'skipped' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build --platform linux/amd64 -t xenon-backend:candidate backend
+      - name: Image dependency smoke check
+        run: docker run --rm --entrypoint python xenon-backend:candidate -c 'import fastapi, uvicorn, psycopg2'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'
+      - run: >-
+          python -m pip install --only-binary :all: --require-hashes
+          -r .github/scripts/integration-requirements.txt
+      - name: Integration test with backend candidate
+        run: bash .github/scripts/image-integration.sh backend
+      - name: Scan image and enforce vulnerability gate
+        run: bash .github/scripts/scan-image.sh xenon-backend:candidate
+      - name: Publish candidate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: bash .github/scripts/publish-candidate.sh backend
+      - name: Record candidate digest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-backend
+          path: candidate-backend.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+  fork-approval-not-required:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Mark trusted branch review as not required
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh api --method POST "repos/$REPOSITORY/statuses/$SHA" -f state=success -f context=fork-sonar-review -f description='Same-repository PR uses component Sonar checks'
+  fork-sonar:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.fork_pr != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Prepare reviewed source
+        id: prepare
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.fork_pr }}
+          REPOSITORY: ${{ github.repository }}
+        run: python3 .github/scripts/prepare_fork_sonar.py
+      - name: Analyze backend
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: .fork-sonar/backend
+          args: >-
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_BACKEND_PROJECT_KEY }}
+            -Dsonar.inclusions=src/**,main.py
+            -Dsonar.pullrequest.key=${{ inputs.fork_pr }}
+            -Dsonar.pullrequest.branch=${{ steps.prepare.outputs.branch }}
+            -Dsonar.pullrequest.base=main
+            -Dsonar.qualitygate.wait=true
+      - name: Analyze web
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: .fork-sonar/web
+          args: >-
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_WEB_PROJECT_KEY }}
+            -Dsonar.inclusions=src/**
+            -Dsonar.pullrequest.key=${{ inputs.fork_pr }}
+            -Dsonar.pullrequest.branch=${{ steps.prepare.outputs.branch }}
+            -Dsonar.pullrequest.base=main
+            -Dsonar.qualitygate.wait=true
+      - name: Record fork Sonar review
+        if: always() && steps.prepare.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.prepare.outputs.sha }}
+          REPOSITORY: ${{ github.repository }}
+          RESULT: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$REPOSITORY/statuses/$SHA" -f state="$state" -f context=fork-sonar-review -f description='Trusted fork Sonar review' -f target_url="$RUN_URL"

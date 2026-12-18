@@ -84,12 +84,15 @@ let credentials: Partial<Record<WebSecret, string>> | undefined;
 
 export function secret(name: WebSecret): string {
     if (!credentials) {
-        const local: NodeJS.Dict<string> = existsSync("../.env")
-            ? parseEnv(readFileSync("../.env", "utf8"))
+        const infra: NodeJS.Dict<string> = existsSync("../infra/.env")
+            ? parseEnv(readFileSync("../infra/.env", "utf8"))
             : {};
         credentials = {};
         for (const key of webSecrets) {
-            credentials[key] = process.env[key] ?? local[key];
+            const shared =
+                key === "WEB_DB_PASSWORD" || key === "AUTH_KEYCLOAK_SECRET";
+            credentials[key] =
+                process.env[key] ?? (shared ? infra[key] : undefined);
         }
     }
     const value = credentials[name];
