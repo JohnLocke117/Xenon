@@ -12,7 +12,6 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from src.api.deps import DbSession
 from src.auth.keycloak import Claims, validate_access_token
 from src.auth.principal import Principal
-from src.config.settings import settings
 from src.db.models.user import UserRole
 from src.exceptions.exceptions import ForbiddenError, UnauthorizedError
 from src.services.deletion import require_active
@@ -48,10 +47,6 @@ Identity = Annotated[Claims, Depends(verified_claims)]
 def get_keycloak_principal(identity: Identity, db: DbSession) -> Principal:
     """Resolve a linked Keycloak user's current privileges."""
     user = get_user(db, keycloak_subject=identity.subject)
-    cfg = settings.config.auth
-    if identity.client == cfg.test_client:
-        if identity.email != cfg.test_email or (user and user.role != UserRole.BASIC):
-            raise ForbiddenError("Only the disposable test user is allowed")
     if user is None:
         raise ForbiddenError("No linked account")
     return active_principal(db, user.user_id, user.role)

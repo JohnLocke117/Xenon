@@ -77,7 +77,7 @@ This document serves as a RoadMap through the lifecycle of this project.
 > - [x] Protected health, readiness and self-service profile endpoints
 > - [x] Permanent account removal with retry handling
 > - [x] Private FastAPI service and Nginx API gateway
-> - [x] Development device login for direct API testing
+> - [x] Direct API access using personal access tokens
 > - [x] Authentication regression tests
 >
 > - [x] Personal access token creation, listing, authentication and revocation
@@ -121,7 +121,7 @@ Local image build verification is pending. The Mac uses ARM64, while the cluster
 - [ ] Add a Kustomize base and LAN overlay for the Next.js UI, FastAPI, Nginx gateway and Keycloak. Add persistent PostgreSQL and its bootstrap configuration if hosting it in the cluster.
 - [ ] Mount the LAN `config.yaml` and inject credentials from Kubernetes Secrets. Replace Compose-only hostnames and the Nginx Docker resolver with Kubernetes Service addresses.
 - [ ] Route LAN traffic to the UI, Nginx API gateway and Keycloak. Keep PostgreSQL, FastAPI and the Keycloak admin endpoint private.
-- [ ] Configure Keycloak for the LAN with its exact HTTPS issuer, login and registration callbacks, logout URLs and production realm settings. Disable the development test client. Verify the HTTPS endpoints required by Xenon's production settings.
+- [ ] Configure Keycloak for the LAN with its exact HTTPS issuer, login and registration callbacks, logout URLs and production realm settings. Remove any obsolete development test client from existing realms. Verify the HTTPS endpoints required by Xenon's production settings.
 - [ ] Configure PostgreSQL bootstrap ahead of Alembic, give migrations a single owner, and add private startup and readiness probes that need no user credentials.
 - [ ] Render and validate the overlay against the cluster API.
 

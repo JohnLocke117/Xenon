@@ -32,7 +32,7 @@ def verify(expire: str) -> None:
         "/realms/xenon",
     )
     assert (ui_url.scheme, ui_url.hostname, ui_url.path) == ("http", "localhost", "")
-    env = dotenv_values(".env")
+    env = dotenv_values("infra/.env")
     kc = issuer + "/protocol/openid-connect"
     gateway = "http://localhost:" + str(cfg["gateway"]["port"])
     api = gateway + "/api/v1/users/me"

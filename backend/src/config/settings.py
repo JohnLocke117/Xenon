@@ -15,10 +15,12 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class Secrets(BaseSettings):
-    """Select only API secrets from the process environment or local .env."""
+    """Select API secrets from the process environment or local service files."""
 
     model_config = SettingsConfigDict(
-        env_file=ROOT / ".env", extra="ignore", hide_input_in_errors=True
+        env_file=(ROOT / "infra/.env", ROOT / "backend/.env"),
+        extra="ignore",
+        hide_input_in_errors=True,
     )
     DB_PASSWORD: str = Field(min_length=1, repr=False)
     BFF_SERVICE_TOKEN: str = Field(min_length=32, repr=False)

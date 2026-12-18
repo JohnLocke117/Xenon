@@ -86,35 +86,6 @@
             "publicClient": false,
             "secret": "${KEYCLOAK_MANAGEMENT_CLIENT_SECRET}",
             "protocol": "openid-connect"
-        },
-        {
-            "clientId": "xenon-api-test",
-            "enabled": false,
-            "publicClient": true,
-            "standardFlowEnabled": false,
-            "directAccessGrantsEnabled": false,
-            "protocol": "openid-connect",
-            "attributes": {
-                "oauth2.device.authorization.grant.enabled": "true"
-            },
-            "defaultClientScopes": [
-                "basic",
-                "profile",
-                "email"
-            ],
-            "protocolMappers": [
-                {
-                    "name": "xenon-api-audience",
-                    "protocol": "openid-connect",
-                    "protocolMapper": "oidc-audience-mapper",
-                    "consentRequired": false,
-                    "config": {
-                        "included.custom.audience": "xenon-api",
-                        "access.token.claim": "true",
-                        "id.token.claim": "false"
-                    }
-                }
-            ]
         }
     ],
     "ssoSessionIdleTimeout": 1800,

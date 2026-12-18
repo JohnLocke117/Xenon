@@ -4,28 +4,30 @@ Use Docker Desktop with a current Docker Compose v2 or newer, uv, and Node.js 22
 
 ## First-time setup
 
-From the repository root, copy the [environment template](.env.example) and install the UI dependencies. The `-n` flag preserves an existing `.env`.
+From the repository root, copy the environment templates and install the UI dependencies. The `-n` flag preserves existing files.
 
 ```sh
-cp -n .env.example .env
+cp -n infra/.env.example infra/.env
+cp -n backend/.env.example backend/.env
+cp -n web/.env.example web/.env.local
 (cd web && npm ci)
 ```
 
-Fill each blank in the root `.env` once. For a fresh install, run `openssl rand -hex 32` independently for each blank. Keep the file private and out of Git.
+Fill the blanks with independent values from `openssl rand -hex 32`, except that `BFF_SERVICE_TOKEN` must have the **same** value in `backend/.env` and `web/.env.local`. Keep all three files private and out of Git. `infra/.env` owns infrastructure credentials, including the database and Keycloak client secrets shared with applications. The applications read only their required settings; each service file contains its own application secrets. Process environment variables override file values. Next.js also loads its own environment files, so remove stale overrides when migrating.
 
-Compose passes each container only the variables listed for that service. The local API and UI read the root file directly. Nginx needs no credentials. Non-secret application settings live in [config.yaml](config.yaml).
+**Existing installations:** Copy each value from the old root `.env` to its corresponding new file. In particular, preserve all database passwords, Keycloak client secrets, `AUTH_SECRET`, `SESSION_ENCRYPTION_KEY`, and the shared BFF token. Keep the old root file until migration is verified, then remove it securely. Do not generate replacements for existing credentials without coordinating the affected systems. PostgreSQL bootstrap credentials do not change existing database roles. See [existing installations](README.md#existing-installations).
 
-**Existing installations** should copy existing values into the root file before retiring older service files. Preserve the database passwords, Keycloak client secrets and session encryption key. Remove stale shell exports and old Next.js environment overrides after migration. Restart affected processes after changes. See [existing installations](README.md#existing-installations) for database and Keycloak updates.
+Compose commands must use `--env-file infra/.env`: this selects the file used to interpolate infrastructure credentials. The app profile also reads `backend/.env` and `web/.env.local` into their respective containers. Do not put infrastructure credentials in the application files.
 
 ## Daily startup
 
 ### 1. External services
 
 ```sh
-docker compose up -d db keycloak nginx
+docker compose --env-file infra/.env up -d db keycloak nginx
 ```
 
-All five services are defined in [docker-compose.yaml](docker-compose.yaml). This command starts only PostgreSQL, Keycloak and Nginx. Plain `docker compose up -d` starts the same three services by default. Wait for PostgreSQL to report healthy in `docker compose ps` before starting the backend. The API and UI run locally.
+All five services are defined in [docker-compose.yaml](docker-compose.yaml). This command starts only PostgreSQL, Keycloak and Nginx. Plain `docker compose --env-file infra/.env up -d` starts the same three services by default. Wait for PostgreSQL to report healthy in `docker compose --env-file infra/.env ps` before starting the backend. The API and UI run locally.
 
 Keycloak imports the [realm definition](infra/keycloak/xenon-realm.json) on first startup. Nginx reads its [gateway configuration](infra/nginx/api.conf) directly. There is no configuration generation step. For changes to an existing realm, see [existing installations](README.md#existing-installations).
 
@@ -62,7 +64,7 @@ Nginx reaches the host API through Docker Desktop's `host.docker.internal`. A 50
 Press Ctrl+C in the UI and backend terminals. From the repository root, stop the external services and retain database data.
 
 ```sh
-docker compose down
+docker compose --env-file infra/.env down
 ```
 
-For startup issues, inspect `docker compose ps -a` and `docker compose logs --tail 50 db keycloak nginx`. If npm is unavailable, install Node.js with npm and reopen the terminal.
+For startup issues, inspect `docker compose --env-file infra/.env ps -a` and `docker compose --env-file infra/.env logs --tail 50 db keycloak nginx`. If npm is unavailable, install Node.js with npm and reopen the terminal.

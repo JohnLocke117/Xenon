@@ -49,9 +49,6 @@ class AuthConfig(BaseModel):
     realm: str
     web_client: str
     management_client: str
-    test_client: str
-    test_email: str
-    enable_test_client: bool
     admin_emails: list[str]
     jwks_cache_seconds: PositiveInt
     timeout_seconds: PositiveInt
@@ -88,16 +85,13 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def check_production(self) -> Self:
-        """Refuse unsafe issuer and test settings at startup."""
+        """Refuse unsafe issuer settings at startup."""
         auth = self.auth
-        if self.production and (
-            auth.enable_test_client
-            or not all(
-                value.startswith("https://")
-                for value in (auth.issuer, auth.jwks_url, auth.internal_url)
-            )
+        if self.production and not all(
+            value.startswith("https://")
+            for value in (auth.issuer, auth.jwks_url, auth.internal_url)
         ):
-            raise ValueError("Production requires HTTPS and disabled test credentials")
-        if len({auth.web_client, auth.test_client, auth.management_client}) != 3:
+            raise ValueError("Production requires HTTPS")
+        if auth.web_client == auth.management_client:
             raise ValueError("Keycloak client IDs must be distinct")
         return self

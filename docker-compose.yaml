@@ -1,4 +1,4 @@
-# Start infrastructure with docker compose up -d db keycloak nginx.
+# Start with docker compose --env-file infra/.env up -d db keycloak nginx.
 # COMPOSE_PROFILES=app also enables the containerised API and UI.
 services:
   db:
@@ -52,13 +52,13 @@ services:
 
   api:
     profiles: [app]
+    env_file: ./backend/.env
     build: backend
     volumes:
       - ./config.yaml:/config.yaml:ro
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?}
       KEYCLOAK_MANAGEMENT_CLIENT_SECRET: ${KEYCLOAK_MANAGEMENT_CLIENT_SECRET:?}
-      BFF_SERVICE_TOKEN: ${BFF_SERVICE_TOKEN:?}
       XENON_CONTAINER: "1"
     depends_on:
       db: {condition: service_healthy}
@@ -66,12 +66,10 @@ services:
 
   ui:
     profiles: [app]
+    env_file: ./web/.env.local
     build: web
     environment:
       WEB_DB_PASSWORD: ${WEB_DB_PASSWORD:?}
-      AUTH_SECRET: ${AUTH_SECRET:?}
-      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?}
-      BFF_SERVICE_TOKEN: ${BFF_SERVICE_TOKEN:?}
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:?}
       XENON_CONTAINER: "1"
     ports:
