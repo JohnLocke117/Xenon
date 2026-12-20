@@ -29,11 +29,19 @@ export type ChatRun = {
 
 export type ChatPart = { type: "text" | "markdown"; text: string };
 
+type MessageVersions = {
+    number: number;
+    total: number;
+    previous_id: string | null;
+    next_id: string | null;
+};
+
 export type ChatMessage = {
     id: string;
     role: "user" | "assistant";
     content: ChatPart[];
     run: ChatRun | null;
+    versions?: MessageVersions;
 };
 
 export type ChatHistory = {
@@ -101,6 +109,28 @@ function readPart(value: unknown): ChatPart {
     return { type: data.type, text: string(data.text) };
 }
 
+function readVersions(value: unknown): MessageVersions | undefined {
+    if (value == null) return undefined;
+    const data = record(value);
+    const { number, total } = data;
+    if (
+        typeof number !== "number" ||
+        typeof total !== "number" ||
+        !Number.isInteger(number) ||
+        !Number.isInteger(total) ||
+        number < 1 ||
+        total < 2 ||
+        number > total
+    )
+        throw new Error("Invalid message version.");
+    return {
+        number,
+        total,
+        previous_id: optionalString(data.previous_id),
+        next_id: optionalString(data.next_id),
+    };
+}
+
 function readMessage(value: unknown): ChatMessage {
     const data = record(value);
     if (
@@ -113,6 +143,7 @@ function readMessage(value: unknown): ChatMessage {
         role: data.role,
         content: data.content.map(readPart),
         run: data.run === null ? null : readRun(data.run),
+        versions: readVersions(data.versions),
     };
 }
 

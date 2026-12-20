@@ -279,6 +279,52 @@ def verify(expire: str) -> None:
         partial = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
         assert partial["items"][-1]["run"]["status"] == "cancelled"
         assert partial["items"][-1]["content"][0]["text"]
+        original_reply = history["items"][-1]["id"]
+        alternate = client.post(
+            public_chat + "/runs",
+            headers=pat_headers | {"Idempotency-Key": "integration-regenerate"},
+            json={
+                "operation": "regenerate",
+                "target_message_id": original_reply,
+                "expected_leaf_id": partial["leaf_id"],
+            },
+        ).raise_for_status()
+        assert "event: terminal" in alternate.text
+        alternative_path = (
+            client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        )
+        assert len(alternative_path["items"]) == 2
+        assert (
+            alternative_path["items"][-1]["versions"]["previous_id"] == original_reply
+        )
+        selection = f"{chat_url}/{chat_id}/selection"
+        restored = client.put(
+            selection,
+            headers=chat_origin,
+            json={
+                "version_id": original_reply,
+                "expected_leaf_id": alternative_path["leaf_id"],
+            },
+        ).raise_for_status()
+        assert restored.json()["leaf_id"] == partial["leaf_id"]
+        edit = client.post(
+            f"{chat_url}/{chat_id}/runs",
+            headers=chat_origin | {"Idempotency-Key": "integration-edit"},
+            json={
+                "operation": "edit",
+                "target_message_id": history["items"][0]["id"],
+                "expected_leaf_id": partial["leaf_id"],
+                "content": [{"type": "text", "text": "Edited from the dashboard API"}],
+            },
+        ).raise_for_status()
+        assert "event: terminal" in edit.text
+        edited = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        assert (
+            edited["items"][0]["versions"]["previous_id"] == history["items"][0]["id"]
+        )
+        assert (
+            edited["items"][0]["content"][0]["text"] == "Edited from the dashboard API"
+        )
         current = client.get(public_chat, headers=pat_headers).raise_for_status()
         renamed = client.patch(
             public_chat,

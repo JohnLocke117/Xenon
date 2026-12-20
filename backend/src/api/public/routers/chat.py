@@ -12,13 +12,14 @@ from starlette.types import Send
 
 from src.api.deps import SettingsDep
 from src.api.models.chat_model import (
+    BranchSelection,
     ChatCreate,
     ChatPage,
     ChatPatch,
     ChatView,
     MessageId,
     MessagePage,
-    RunCreate,
+    RunSubmission,
     RunView,
 )
 from src.api.public.deps import BearerToken, get_principal
@@ -156,6 +157,20 @@ def delete_chat(chat_id: str, principal: ChatPrincipal, db: ChatSession) -> Resp
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+@router.put("/{chat_id}/selection")
+def select_branch(
+    chat_id: str,
+    body: BranchSelection,
+    response: Response,
+    principal: ChatPrincipal,
+    db: ChatSession,
+) -> ChatView:
+    """Return to the saved continuation of the selected message version."""
+    result = chats.select_branch(db, principal.user_id, chat_key(chat_id), body)
+    db.commit()
+    return chat_headers(response, result)
+
+
 @router.get("/{chat_id}/messages")
 def get_messages(
     chat_id: str,
@@ -179,7 +194,7 @@ def get_messages(
 )
 def create_run(
     chat_id: str,
-    body: RunCreate,
+    body: RunSubmission,
     response: Response,
     principal: ChatPrincipal,
     settings: SettingsDep,

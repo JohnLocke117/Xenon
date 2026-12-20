@@ -67,6 +67,7 @@ function allowedMethods(segments: string[]) {
     if (segments.length === 1) return ["GET", "PATCH", "DELETE"];
     if (segments.length === 2 && resource === "messages") return ["GET"];
     if (segments.length === 2 && resource === "runs") return ["POST"];
+    if (segments.length === 2 && resource === "selection") return ["PUT"];
     if (resource !== "runs" || !run || !runId.test(run)) return [];
     if (segments.length === 3) return ["GET"];
     if (segments.length === 4 && action === "cancellation") return ["PUT"];
@@ -84,7 +85,8 @@ async function proxy(request: Request, context: Context) {
             Allow: methods.join(", "),
         });
 
-    const hasBody = method === "POST" || method === "PATCH";
+    const hasBody =
+        method === "POST" || method === "PATCH" || segments[1] === "selection";
     if (
         method !== "GET" &&
         request.headers.get("origin") !== new URL(config().web.url).origin

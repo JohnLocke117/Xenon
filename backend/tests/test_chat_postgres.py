@@ -33,7 +33,7 @@ with patch.dict(
     from main import app
     from src.api.models.chat_model import RunCreate
     from src.config.settings import Settings, get_settings
-    from src.db.models import Chat, GenerationRun, Message, Resource, User
+    from src.db.models import BranchResume, Chat, GenerationRun, Message, Resource, User
     from src.db.resource_id import new_resource_id, parse_resource_id
     from src.db.session import SessionLocal, engine
     from src.llm.fixtures import FIXTURES
@@ -431,3 +431,166 @@ class ChatPostgresTests(unittest.TestCase):
         self.assertTrue(output["content"][0]["text"])
         self.assertEqual(output["run"]["status"], "failed")
         self.assertEqual(output["run"]["problem"]["code"], "timeout")
+
+    def test_branch_versions_restore_last_viewed_nested_continuation(self) -> None:
+        """Keep the older nested continuation selected across independent branch switches."""
+        chat_id = self.chat()
+        first = events(self.send(chat_id, "original"))[-1][1]
+        a = first["output_message_id"]
+        a_tail = events(self.send(chat_id, "a-tail", turn("A follow-up", a)))[-1][1]
+        a_end = a_tail["output_message_id"]
+
+        regenerate = {
+            "operation": "regenerate",
+            "target_message_id": a,
+            "expected_leaf_id": a_end,
+        }
+        b = events(self.send(chat_id, "second", regenerate))[-1][1]
+        self.assertEqual(b["input_message_id"], first["input_message_id"])
+        self.assertEqual(self.send(chat_id, "second", regenerate).json(), b)
+        b_id = b["output_message_id"]
+        b_path = self.history(chat_id)["items"]
+        self.assertEqual(len(b_path), 2)
+        self.assertEqual(
+            b_path[-1]["versions"],
+            {"number": 2, "total": 2, "previous_id": a, "next_id": None},
+        )
+        with SessionLocal() as db:
+            db_run = db.get_one(GenerationRun, parse_resource_id("run", b["id"]))
+            self.assertEqual(db_run.context_message_ids, [first["input_message_id"]])
+
+        tail = events(self.send(chat_id, "b-tail", turn("B follow-up", b_id)))[-1][1]
+        older = tail["output_message_id"]
+        with SessionLocal() as db:
+            resume = db.scalar(
+                select(BranchResume.leaf_id).where(
+                    BranchResume.chat_id == parse_resource_id("chat", chat_id),
+                    BranchResume.version_id == parse_resource_id("msg", b_id),
+                )
+            )
+        self.assertEqual(resume, parse_resource_id("msg", older))
+        new_tail = events(
+            self.send(
+                chat_id,
+                "nested",
+                {
+                    "operation": "regenerate",
+                    "target_message_id": older,
+                    "expected_leaf_id": older,
+                },
+            )
+        )[-1][1]["output_message_id"]
+        selection = f"{CHATS}/{chat_id}/selection"
+
+        def switch(version: str, expected: str) -> str:
+            """Select a saved version and return the persisted leaf."""
+            response = self.client.put(
+                selection,
+                headers=self.headers,
+                json={"version_id": version, "expected_leaf_id": expected},
+            )
+            return str(response.raise_for_status().json()["leaf_id"])
+
+        self.assertEqual(switch(older, new_tail), older)
+        self.assertEqual(switch(a, older), a_end)
+        self.assertEqual(switch(b_id, a_end), older)
+        current = self.client.get(f"{CHATS}/{chat_id}", headers=self.headers).raise_for_status()
+        replay = self.client.put(
+            selection, headers=self.headers, json={"version_id": b_id, "expected_leaf_id": a_end}
+        ).raise_for_status()
+        self.assertEqual(replay.json(), current.json())
+        self.assertEqual(replay.headers["etag"], current.headers["etag"])
+        self.assertEqual(self.history(chat_id)["leaf_id"], older)
+        stale = self.client.put(
+            selection, headers=self.headers, json={"version_id": a, "expected_leaf_id": a_end}
+        )
+        self.assertEqual(stale.json()["code"], "stale_leaf")
+
+        edit = {
+            "operation": "edit",
+            "target_message_id": first["input_message_id"],
+            **turn("Edited first prompt", older),
+        }
+        updated = events(self.send(chat_id, "edit-root", edit))[-1][1]
+        edited = self.history(chat_id)["items"]
+        self.assertEqual(len(edited), 2)
+        self.assertEqual(edited[0]["content"][0]["text"], "Edited first prompt")
+        self.assertIsNone(edited[0]["parent_message_id"])
+        self.assertEqual(edited[0]["versions"]["previous_id"], first["input_message_id"])
+        self.assertEqual(switch(first["input_message_id"], updated["output_message_id"]), older)
+        self.assertEqual(
+            self.history(chat_id, leaf_id=a_end)["items"][-2]["content"][0]["text"], "A follow-up"
+        )
+        self.assertEqual(switch(a, older), a_end)
+        with SessionLocal.begin() as db:
+            db.execute(
+                delete(BranchResume).where(
+                    BranchResume.chat_id == parse_resource_id("chat", chat_id),
+                    BranchResume.version_id == parse_resource_id("msg", b_id),
+                )
+            )
+        self.assertEqual(switch(b_id, a_end), new_tail)
+        with SessionLocal() as db:
+            self.assertGreater(db.scalar(select(func.count()).select_from(BranchResume)), 0)
+        response = self.client.delete(f"{CHATS}/{chat_id}", headers=self.headers)
+        self.assertEqual(response.status_code, 204, response.text)
+        with SessionLocal() as db:
+            self.assertEqual(
+                db.scalar(
+                    select(func.count()).where(
+                        BranchResume.chat_id == parse_resource_id("chat", chat_id)
+                    )
+                ),
+                0,
+            )
+
+    def test_branch_writes_reject_off_path_foreign_and_busy_targets(self) -> None:
+        """Apply existing ownership and active-run restrictions to branch writes."""
+        chat_id, other_chat = self.chat(), self.chat()
+        initial = events(self.send(chat_id, "original"))[-1][1]
+        foreign = events(self.send(other_chat, "foreign"))[-1][1]
+        selected = initial["output_message_id"]
+        regenerate = {
+            "operation": "regenerate",
+            "target_message_id": foreign["output_message_id"],
+            "expected_leaf_id": selected,
+        }
+        self.assertEqual(self.send(chat_id, "foreign-target", regenerate).status_code, 404)
+        wrong_role = {**regenerate, "target_message_id": initial["input_message_id"]}
+        self.assertEqual(
+            self.send(chat_id, "wrong-role", wrong_role).json()["code"], "invalid_turn_target"
+        )
+        regenerate["target_message_id"] = selected
+        latest = events(self.send(chat_id, "alternative", regenerate))[-1][1]["output_message_id"]
+        off_path = self.send(chat_id, "off-path", {**regenerate, "expected_leaf_id": latest})
+        self.assertEqual(off_path.json()["code"], "invalid_turn_target")
+        path = f"{CHATS}/{chat_id}/selection"
+        body = {"version_id": selected, "expected_leaf_id": latest}
+        self.assertEqual(
+            self.client.put(path, headers=self.other_headers, json=body).status_code, 404
+        )
+        with SessionLocal.begin() as db:
+            accepted, _ = admit_turn(
+                db,
+                self.owner,
+                parse_resource_id("chat", chat_id),
+                RunCreate.model_validate(turn("Wait", latest)),
+                "busy-branch",
+                LLMSettings(llm_provider="mock"),
+            )
+        busy = self.client.put(
+            path,
+            headers=self.headers,
+            json={**body, "expected_leaf_id": accepted.output_message_id},
+        )
+        self.assertEqual(busy.json()["code"], "generation_active")
+        self.delete_users()
+        with SessionLocal() as db:
+            self.assertEqual(
+                db.scalar(
+                    select(func.count()).where(
+                        BranchResume.chat_id == parse_resource_id("chat", chat_id)
+                    )
+                ),
+                0,
+            )

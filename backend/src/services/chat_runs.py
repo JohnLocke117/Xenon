@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from src.api.models.chat_model import RunCreate, RunView
+from src.api.models.chat_model import EditRun, RegenerateRun, RunSubmission, RunView
 from src.config.llm import CONTEXT_MESSAGE_LIMIT, CONTEXT_SCAN_LIMIT, MAX_MESSAGE_CHARS, LLMSettings
 from src.db.models.chat import ACTIVE_STATUSES, Chat, GenerationRun, Message, RunStatus
 from src.db.resource_id import format_resource_id, new_resource_id, parse_resource_id
@@ -18,7 +18,16 @@ from src.exceptions.problem_detail import ProblemDetail
 from src.llm.provider import ChatRequest, Done
 from src.llm.provider import Message as ProviderMessage
 from src.llm.service import ProviderConfiguration, snapshot_provider
-from src.services.chat import ChatConflict, ancestor_path, owned_chat, require_idle
+from src.services.chat import (
+    ChatConflict,
+    ancestor_path,
+    extend_leaf,
+    move_leaf,
+    owned_chat,
+    path_contains,
+    require_idle,
+    require_selected_leaf,
+)
 from src.services.resources import lock_active_owner
 
 
@@ -30,11 +39,46 @@ class PreparedRun:
     configuration: ProviderConfiguration
 
 
+def turn_input(db: Session, chat: Chat, body: RunSubmission) -> UUID:
+    """Reuse the original input for regeneration or add a user node."""
+    parent_id = chat.leaf_id
+    if isinstance(body, (EditRun, RegenerateRun)):
+        target_id = parse_resource_id("msg", body.target_message_id)
+        target = db.scalar(
+            select(Message).where(Message.chat_id == chat.id, Message.id == target_id)
+        )
+        expected_role = "assistant" if isinstance(body, RegenerateRun) else "user"
+        if target is None:
+            raise NotFoundError("Message not found")
+        if (
+            target.role != expected_role
+            or chat.leaf_id is None
+            or not path_contains(db, chat.id, chat.leaf_id, target.id)
+        ):
+            raise ChatConflict("invalid_turn_target", "Choose a message on the selected path")
+        parent_id = target.parent_message_id
+        if isinstance(body, RegenerateRun):
+            if parent_id is None:
+                raise ChatConflict("invalid_turn_target", "The assistant message has no input")
+            return parent_id
+
+    user = Message(
+        id=new_resource_id(),
+        chat_id=chat.id,
+        role="user",
+        parent_message_id=parent_id,
+        content=[part.model_dump() for part in body.content],
+    )
+    db.add(user)
+    db.flush()
+    return user.id
+
+
 def admit_turn(
     db: Session,
     user_id: str,
     chat_id: UUID,
-    body: RunCreate,
+    body: RunSubmission,
     key: str,
     settings: LLMSettings,
 ) -> tuple[RunView, bool]:
@@ -55,23 +99,14 @@ def admit_turn(
         raise ChatConflict("chat_archived", "Restore this chat before sending a message")
     require_idle(db, chat.id)
     expected = parse_resource_id("msg", body.expected_leaf_id) if body.expected_leaf_id else None
-    if expected != chat.leaf_id:
-        raise ChatConflict("stale_leaf", "The selected conversation has changed")
+    require_selected_leaf(chat, expected)
     provider = snapshot_provider(settings)
-    user_message = Message(
-        id=new_resource_id(),
-        chat_id=chat.id,
-        role="user",
-        parent_message_id=chat.leaf_id,
-        content=[part.model_dump() for part in body.content],
-    )
-    db.add(user_message)
-    db.flush()
+    input_id = turn_input(db, chat, body)
     assistant = Message(
         id=new_resource_id(),
         chat_id=chat.id,
         role="assistant",
-        parent_message_id=user_message.id,
+        parent_message_id=input_id,
         content=[],
     )
     db.add(assistant)
@@ -80,7 +115,7 @@ def admit_turn(
     run = GenerationRun(
         id=new_resource_id(),
         chat_id=chat.id,
-        input_leaf_id=user_message.id,
+        input_leaf_id=input_id,
         output_message_id=assistant.id,
         status="pending",
         provider=provider.provider,
@@ -91,8 +126,10 @@ def admit_turn(
         lease_expires_at=now + timedelta(seconds=settings.llm_run_lease_seconds),
     )
     db.add(run)
-    chat.leaf_id = assistant.id
-    chat.revision += 1
+    if isinstance(body, (EditRun, RegenerateRun)):
+        move_leaf(db, chat, assistant.id)
+    else:
+        extend_leaf(db, chat, assistant.id)
     chat.last_activity_at = now
     db.flush()
     return RunView.from_row(run), True

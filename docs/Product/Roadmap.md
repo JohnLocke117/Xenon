@@ -165,23 +165,28 @@ Local ARM64 and cluster-targeted `linux/amd64` image build verification is compl
 
 ## Stage A — Core LLM Workspace
 
-Establish the primary interface through which users interact with intelligence. Core chat is the next area of work.
+The core chat workflow is complete and verified with the mock provider, including regeneration, editing, and branch switching. Stage A continues with real model providers and advanced conversation features. [Core Chat Workflow](../Engineering/Core-Chat-Workflow.md)
 
 ### A.1 — Basic chat experience
 
-- [ ] Chat interface.
-- [ ] Streaming responses.
-- [ ] Markdown, code, mathematics and table rendering.
-- [ ] Persistent conversations and messages.
-- [ ] Conversation management.
-- [ ] Stop, regenerate and retry responses.
-- [ ] Message editing.
+- [x] Dashboard chat interface with saved conversations and paginated history.
+- [x] SSE streaming through Next.js and FastAPI.
+- [x] Markdown, code, mathematics and table rendering.
+- [x] Persistent chats, messages and generation runs in PostgreSQL.
+- [x] Typed UUIDv7 identifiers and a resource registry for chat ownership.
+- [x] Conversation management with create, reopen, rename, archive, restore and permanent delete.
+- [x] Stop generation, save partial replies and recover interrupted runs.
+- [x] Retry an uncertain submission without creating a duplicate turn.
+- [x] Verify persistence, streaming, cancellation, branching, and deletion with PostgreSQL and end-to-end tests.
+- [x] Regenerate a reply, including a failed or stopped reply, on a new branch.
+- [x] Edit an earlier user message and stream a new reply while retaining the original conversation path.
+- [x] Start rendering edited and regenerated replies from the visible shared history, then reload the saved path when streaming ends.
 
 ### A.2 — Model interoperability
 
 - [ ] Multiple LLM providers.
 - [ ] Cloud and local model support.
-- [ ] Unified provider abstraction.
+- [x] Unified provider interface with a mock adapter and saved settings for each run.
 - [ ] Model selection.
 - [ ] Configurable inference parameters.
 - [ ] Custom API endpoints.
@@ -190,7 +195,10 @@ Establish the primary interface through which users interact with intelligence. 
 
 ### A.3 — Advanced conversations
 
-- [ ] Conversation branching and trees.
+- [x] Persist conversations as message trees with a selected leaf.
+- [x] Switch versions beside a message and reopen the last viewed continuation after a reload.
+- [x] Make branch switching safe to retry and restore keyboard focus after a switch.
+- [x] Advance saved branch positions on ordinary sends through an index on chat and leaf.
 - [ ] Conversation search.
 - [ ] Folders, tags and collections.
 - [ ] File and image attachments.
@@ -201,6 +209,7 @@ Establish the primary interface through which users interact with intelligence. 
 
 ### A.4 — Context management
 
+- [x] Assemble bounded model context from the selected conversation path on the server.
 - [ ] Context window management.
 - [ ] Token counting and budgeting.
 - [ ] Conversation truncation strategies.
@@ -210,9 +219,10 @@ Establish the primary interface through which users interact with intelligence. 
 
 ### A.5 — Usage and observability
 
-- [ ] Token usage tracking.
-- [ ] Cost tracking.
-- [ ] Response latency metrics.
+- [x] Store run outcomes, measured latency, simulated token counts and mock cost in PostgreSQL.
+- [ ] Track token usage reported by real providers.
+- [ ] Track costs for real model requests.
+- [ ] Surface response latency metrics.
 - [ ] Request history.
 - [ ] Usage budgets.
 - [ ] Developer mode for inspecting requests, responses and assembled context.

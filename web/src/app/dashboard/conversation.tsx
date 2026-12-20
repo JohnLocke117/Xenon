@@ -38,7 +38,79 @@ const EMPTY_HISTORY: ChatHistory = {
 };
 const RUN_POLL_MS = 1500;
 
-type Submission = { key: string; text: string; leaf: string | null };
+type Turn =
+    | { operation: "send"; text: string }
+    | { operation: "edit"; target: string; text: string }
+    | { operation: "regenerate"; target: string };
+
+type Submission = Turn & { key: string; leaf: string | null };
+
+function submissionBody(submission: Submission) {
+    const path = { expected_leaf_id: submission.leaf };
+    if (submission.operation === "regenerate")
+        return {
+            ...path,
+            operation: submission.operation,
+            target_message_id: submission.target,
+        };
+    const content = [{ type: "text", text: submission.text }];
+    return submission.operation === "edit"
+        ? {
+              ...path,
+              content,
+              operation: submission.operation,
+              target_message_id: submission.target,
+          }
+        : { ...path, content };
+}
+
+function acceptTurn(
+    history: ChatHistory,
+    submission: Submission,
+    run: ChatRun
+): ChatHistory {
+    const reply: ChatMessage = {
+        id: run.output_message_id,
+        role: "assistant",
+        content: [],
+        run,
+    };
+    if (submission.operation === "send") {
+        const pendingId = "pending-" + submission.key;
+        return {
+            ...history,
+            leaf_id: run.output_message_id,
+            items: [
+                ...history.items.map((message) =>
+                    message.id === pendingId
+                        ? { ...message, id: run.input_message_id }
+                        : message
+                ),
+                reply,
+            ],
+        };
+    }
+
+    // A branch shares the visible prefix before its target. The server supplies fresh
+    // version counts and pagination when the stream ends.
+    const target = history.items.findIndex(
+        (message) => message.id === submission.target
+    );
+    const prefix = target < 0 ? [] : history.items.slice(0, target);
+    if (submission.operation === "edit") {
+        prefix.push({
+            id: run.input_message_id,
+            role: "user",
+            content: [{ type: "text", text: submission.text }],
+            run: null,
+        });
+    }
+    return {
+        leaf_id: run.output_message_id,
+        items: [...prefix, reply],
+        next_cursor: null,
+    };
+}
 
 function runNotice(run: ChatRun, hasText = true) {
     switch (run.status) {
@@ -74,8 +146,11 @@ function mergeHistory(current: ChatHistory, latest: ChatHistory): ChatHistory {
     };
 }
 
-async function fetchHistory(id: string, signal?: AbortSignal) {
-    const response = await chatFetch("/" + id + "/messages", { signal });
+async function fetchHistory(id: string, signal?: AbortSignal, leaf?: string) {
+    const suffix = leaf ? "?leaf_id=" + encodeURIComponent(leaf) : "";
+    const response = await chatFetch("/" + id + "/messages" + suffix, {
+        signal,
+    });
     return readHistory(await response.json());
 }
 
@@ -107,21 +182,41 @@ export function Conversation({
     const [sending, setSending] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [switching, setSwitching] = useState(false);
+    const [messageEdit, setMessageEdit] = useState<{
+        id: string;
+        text: string;
+    } | null>(null);
     const [editing, setEditing] = useState(false);
     const [title, setTitle] = useState("");
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [retry, setRetry] = useState<Submission | null>(null);
     const controller = useRef<AbortController | null>(null);
+    const conversationArea = useRef<HTMLElement>(null);
+    const versionFocus = useRef<string | null>(null);
 
-    const load = useCallback(async (id: string, signal?: AbortSignal) => {
-        const conversation = await readConversation(id, signal);
-        if (!signal?.aborted) {
-            setChat(conversation.chat);
-            setHistory((current) =>
-                mergeHistory(current, conversation.history)
-            );
-        }
-    }, []);
+    const load = useCallback(
+        async (id: string, signal?: AbortSignal, replacePath = false) => {
+            const conversation = await readConversation(id, signal);
+            if (!signal?.aborted) {
+                setChat(conversation.chat);
+                setHistory((current) =>
+                    replacePath
+                        ? conversation.history
+                        : mergeHistory(current, conversation.history)
+                );
+            }
+        },
+        []
+    );
+
+    useEffect(() => {
+        const version = versionFocus.current;
+        if (!version) return;
+        versionFocus.current = null;
+        const target = document.getElementById("message-versions-" + version);
+        (target ?? conversationArea.current)?.focus({ preventScroll: true });
+    }, [history]);
 
     useEffect(() => {
         if (!chatId) return;
@@ -199,16 +294,19 @@ export function Conversation({
         setNotice("");
         setRetry(null);
         const optimisticId = "pending-" + submission.key;
-        const authored: ChatMessage = {
-            id: optimisticId,
-            role: "user",
-            content: [{ type: "text", text: submission.text }],
-            run: null,
-        };
-        setHistory((current) => ({
-            ...current,
-            items: [...current.items, authored],
-        }));
+        const branch = submission.operation !== "send";
+        if (submission.operation === "send") {
+            const authored: ChatMessage = {
+                id: optimisticId,
+                role: "user",
+                content: [{ type: "text", text: submission.text }],
+                run: null,
+            };
+            setHistory((current) => ({
+                ...current,
+                items: [...current.items, authored],
+            }));
+        }
         let accepted: ChatRun | null = null;
         let terminal: ChatRun | null = null;
         let receivedText = false;
@@ -219,10 +317,7 @@ export function Conversation({
                     "Content-Type": "application/json",
                     "Idempotency-Key": submission.key,
                 },
-                body: JSON.stringify({
-                    expected_leaf_id: submission.leaf,
-                    content: authored.content,
-                }),
+                body: JSON.stringify(submissionBody(submission)),
                 signal: requestController.signal,
             });
             if (
@@ -231,8 +326,9 @@ export function Conversation({
                     ?.includes("application/json")
             ) {
                 accepted = readRun(await response.json());
-                setDraft("");
-                await load(chatId, requestController.signal);
+                if (submission.operation === "send") setDraft("");
+                if (submission.operation === "edit") setMessageEdit(null);
+                await load(chatId, requestController.signal, branch);
                 onChanged();
                 return;
             }
@@ -241,25 +337,12 @@ export function Conversation({
             for await (const event of readChatEvents(response.body)) {
                 if (event.type === "accepted") {
                     accepted = event.run;
-                    setDraft("");
                     const run = event.run;
-                    setHistory((current) => ({
-                        ...current,
-                        leaf_id: run.output_message_id,
-                        items: [
-                            ...current.items.map((message) =>
-                                message.id === optimisticId
-                                    ? { ...message, id: run.input_message_id }
-                                    : message
-                            ),
-                            {
-                                id: run.output_message_id,
-                                role: "assistant",
-                                content: [],
-                                run,
-                            },
-                        ],
-                    }));
+                    if (submission.operation === "send") setDraft("");
+                    if (submission.operation === "edit") setMessageEdit(null);
+                    setHistory((current) =>
+                        acceptTurn(current, submission, run)
+                    );
                     onChanged();
                 } else if (event.type === "delta" && accepted) {
                     const id = accepted.output_message_id;
@@ -293,7 +376,7 @@ export function Conversation({
             if (!terminal)
                 throw new Error("The response connection ended early.");
             setNotice(runNotice(terminal, receivedText));
-            await load(chatId, requestController.signal);
+            await load(chatId, requestController.signal, branch);
         } catch (error: unknown) {
             if (requestController.signal.aborted) return;
             setNotice(reportError(error));
@@ -314,7 +397,7 @@ export function Conversation({
                 (accepted ||
                     (error instanceof ChatHttpError && error.status === 409))
             ) {
-                await load(chatId, requestController.signal).catch(
+                await load(chatId, requestController.signal, branch).catch(
                     (loadError: unknown) => {
                         if (!requestController.signal.aborted)
                             setNotice(reportError(loadError));
@@ -324,6 +407,47 @@ export function Conversation({
         } finally {
             controller.current = null;
             setSending(false);
+        }
+    }
+
+    async function switchVersion(version: string) {
+        if (!chatId || !history.leaf_id || controller.current || activeRunId)
+            return;
+        const request = new AbortController();
+        controller.current = request;
+        setSwitching(true);
+        setNotice("");
+        try {
+            const response = await chatFetch("/" + chatId + "/selection", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    version_id: version,
+                    expected_leaf_id: history.leaf_id,
+                }),
+                signal: request.signal,
+            });
+            const selected = readChat(await response.json());
+            const path = await fetchHistory(
+                chatId,
+                request.signal,
+                selected.leaf_id ?? undefined
+            );
+            if (request.signal.aborted) return;
+            setChat(selected);
+            versionFocus.current = version;
+            setHistory(path);
+            setMessageEdit(null);
+            setRetry(null);
+        } catch (error: unknown) {
+            if (request.signal.aborted) return;
+            setNotice(reportError(error));
+            await load(chatId, request.signal).catch((loadError: unknown) => {
+                if (!request.signal.aborted) setNotice(reportError(loadError));
+            });
+        } finally {
+            controller.current = null;
+            setSwitching(false);
         }
     }
 
@@ -337,8 +461,8 @@ export function Conversation({
                 }
             );
             const run = readRun(await response.json());
-            putRun(run);
-            if (!isActive(run)) await load(chatId);
+            if (isActive(run)) putRun(run);
+            else if (!sending) await load(chatId);
         } catch (error: unknown) {
             setNotice(reportError(error));
         }
@@ -411,17 +535,19 @@ export function Conversation({
         }
     }
 
+    function startTurn(turn: Turn) {
+        void send({ ...turn, key: crypto.randomUUID(), leaf: history.leaf_id });
+    }
+
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const text = draft.trim();
-        if (text && !retry)
-            void send({
-                key: crypto.randomUUID(),
-                text,
-                leaf: history.leaf_id,
-            });
+        if (text && !retry && !switching)
+            startTurn({ operation: "send", text });
     }
 
+    const pathBusy =
+        switching || sending || saving || loadingHistory || !!activeRunId;
     const statusText =
         notice ||
         (activeRun && runNotice(activeRun, !!lastMessage?.content.length)) ||
@@ -432,7 +558,12 @@ export function Conversation({
               : "");
 
     return (
-        <section aria-label="Conversation" className="min-w-0 space-y-5">
+        <section
+            ref={conversationArea}
+            tabIndex={-1}
+            aria-label="Conversation"
+            className="min-w-0 space-y-5"
+        >
             {chat && (
                 <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
                     {editing ? (
@@ -480,7 +611,7 @@ export function Conversation({
                         <Button
                             size="sm"
                             variant="ghost"
-                            disabled={saving}
+                            disabled={saving || switching}
                             onClick={() => {
                                 setTitle(chat.title);
                                 setEditing(true);
@@ -491,7 +622,7 @@ export function Conversation({
                         <Button
                             size="sm"
                             variant="ghost"
-                            disabled={saving || sending || !!activeRunId}
+                            disabled={pathBusy}
                             onClick={() =>
                                 void update({ archived: !chat.archived_at })
                             }
@@ -501,7 +632,7 @@ export function Conversation({
                         <Button
                             size="sm"
                             variant="ghost"
-                            disabled={saving || sending || !!activeRunId}
+                            disabled={pathBusy}
                             onClick={() => setConfirmDelete(true)}
                         >
                             Delete
@@ -535,7 +666,7 @@ export function Conversation({
                 <Button
                     size="sm"
                     variant="outline"
-                    disabled={loadingHistory || sending || !!activeRunId}
+                    disabled={pathBusy}
                     onClick={() => void loadEarlier()}
                 >
                     Load earlier messages
@@ -551,28 +682,187 @@ export function Conversation({
                             <p className="mb-1 font-medium">
                                 {message.role === "user" ? "You" : "Assistant"}
                             </p>
-                            {message.content.map((part, index) =>
-                                part.type === "markdown" ? (
-                                    <Streamdown
-                                        key={index}
-                                        className="min-w-0 wrap-anywhere overflow-x-auto"
-                                        plugins={markdownPlugins}
-                                        isAnimating={isActive(message.run)}
-                                        skipHtml
-                                        disallowedElements={
-                                            unsupportedMarkdownElements
+                            {messageEdit?.id === message.id ? (
+                                <form
+                                    className="space-y-2"
+                                    onSubmit={(event) => {
+                                        event.preventDefault();
+                                        const value = messageEdit.text.trim();
+                                        if (value && !pathBusy && !retry)
+                                            startTurn({
+                                                operation: "edit",
+                                                target: message.id,
+                                                text: value,
+                                            });
+                                    }}
+                                >
+                                    <textarea
+                                        aria-label="Edit message"
+                                        className="min-h-20 w-full rounded-md border bg-background p-2"
+                                        maxLength={16_000}
+                                        value={messageEdit.text}
+                                        disabled={sending || !!retry}
+                                        onChange={(event) =>
+                                            setMessageEdit({
+                                                id: message.id,
+                                                text: event.target.value,
+                                            })
                                         }
-                                    >
-                                        {part.text}
-                                    </Streamdown>
-                                ) : (
-                                    <p
-                                        key={index}
-                                        className="whitespace-pre-wrap wrap-anywhere"
-                                    >
-                                        {part.text}
-                                    </p>
-                                )
+                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            size="sm"
+                                            disabled={
+                                                pathBusy ||
+                                                !!retry ||
+                                                !messageEdit.text.trim()
+                                            }
+                                        >
+                                            Save and generate
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            disabled={sending}
+                                            onClick={() => setMessageEdit(null)}
+                                        >
+                                            Cancel edit
+                                        </Button>
+                                    </div>
+                                </form>
+                            ) : (
+                                <>
+                                    {message.content.map((part, index) =>
+                                        part.type === "markdown" ? (
+                                            <Streamdown
+                                                key={index}
+                                                className="min-w-0 wrap-anywhere overflow-x-auto"
+                                                plugins={markdownPlugins}
+                                                isAnimating={isActive(
+                                                    message.run
+                                                )}
+                                                skipHtml
+                                                disallowedElements={
+                                                    unsupportedMarkdownElements
+                                                }
+                                            >
+                                                {part.text}
+                                            </Streamdown>
+                                        ) : (
+                                            <p
+                                                key={index}
+                                                className="whitespace-pre-wrap wrap-anywhere"
+                                            >
+                                                {part.text}
+                                            </p>
+                                        )
+                                    )}
+                                    <div className="mt-2 flex flex-wrap items-center gap-1">
+                                        {chat &&
+                                            !chat.archived_at &&
+                                            (message.role === "assistant" ? (
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    disabled={
+                                                        pathBusy || !!retry
+                                                    }
+                                                    onClick={() =>
+                                                        startTurn({
+                                                            operation:
+                                                                "regenerate",
+                                                            target: message.id,
+                                                        })
+                                                    }
+                                                >
+                                                    Regenerate
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    disabled={
+                                                        pathBusy ||
+                                                        !!retry ||
+                                                        message.id.startsWith(
+                                                            "pending-"
+                                                        )
+                                                    }
+                                                    onClick={() =>
+                                                        setMessageEdit({
+                                                            id: message.id,
+                                                            text: message.content
+                                                                .map(
+                                                                    (part) =>
+                                                                        part.text
+                                                                )
+                                                                .join("\n"),
+                                                        })
+                                                    }
+                                                >
+                                                    Edit message
+                                                </Button>
+                                            ))}
+                                        {message.versions && (
+                                            <div
+                                                role="group"
+                                                id={
+                                                    "message-versions-" +
+                                                    message.id
+                                                }
+                                                tabIndex={-1}
+                                                aria-label="Message versions"
+                                                className="flex items-center gap-1"
+                                            >
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    aria-label="Previous version"
+                                                    disabled={
+                                                        pathBusy ||
+                                                        !message.versions
+                                                            .previous_id
+                                                    }
+                                                    onClick={() =>
+                                                        message.versions
+                                                            ?.previous_id &&
+                                                        void switchVersion(
+                                                            message.versions
+                                                                .previous_id
+                                                        )
+                                                    }
+                                                >
+                                                    ‹
+                                                </Button>
+                                                <span className="text-xs text-muted-foreground">
+                                                    {message.versions.number} of{" "}
+                                                    {message.versions.total}
+                                                </span>
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    aria-label="Next version"
+                                                    disabled={
+                                                        pathBusy ||
+                                                        !message.versions
+                                                            .next_id
+                                                    }
+                                                    onClick={() =>
+                                                        message.versions
+                                                            ?.next_id &&
+                                                        void switchVersion(
+                                                            message.versions
+                                                                .next_id
+                                                        )
+                                                    }
+                                                >
+                                                    ›
+                                                </Button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </>
                             )}
                         </li>
                     ))}
@@ -587,7 +877,13 @@ export function Conversation({
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     maxLength={16_000}
-                    disabled={!chat || !!chat.archived_at || sending || !!retry}
+                    disabled={
+                        !chat ||
+                        !!chat.archived_at ||
+                        sending ||
+                        switching ||
+                        !!retry
+                    }
                     placeholder={
                         chat
                             ? "Ask Xenon anything…"
@@ -638,7 +934,7 @@ export function Conversation({
                                 !chat ||
                                 !!chat.archived_at ||
                                 !draft.trim() ||
-                                sending
+                                pathBusy
                             }
                             aria-label="Send message"
                         >

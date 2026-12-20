@@ -520,3 +520,158 @@ test("preserves older loaded messages when a streamed turn reloads history", asy
         screen.queryByRole("button", { name: "Load earlier messages" })
     ).toBeNull();
 });
+
+test("switches to a version's saved continuation and keeps the composer draft", async () => {
+    const other = "msg_alternate";
+    const continuation = "msg_continuation";
+    const completed = { ...run, status: "completed" as const };
+    const original = {
+        ...message(assistantId, "Paris plan", completed),
+        versions: { number: 1, total: 2, previous_id: null, next_id: other },
+    };
+    const alternate = {
+        ...message(other, "Rome plan", completed),
+        versions: {
+            number: 2,
+            total: 2,
+            previous_id: assistantId,
+            next_id: null,
+        },
+    };
+    const fetcher = installFetch((path) => {
+        if (path.endsWith("/selection"))
+            return Response.json({ ...saved, leaf_id: continuation });
+        if (path.endsWith("/messages?leaf_id=" + continuation))
+            return page([
+                alternate,
+                message(continuation, "Saved Rome itinerary", completed),
+            ]);
+        if (path.endsWith("/messages")) return page([original], "old-path");
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByText("Paris plan");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Xenon" }), {
+        target: { value: "Keep my draft" },
+    });
+    expect(
+        (
+            screen.getByRole("button", {
+                name: "Previous version",
+            }) as HTMLButtonElement
+        ).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Next version" }));
+    await screen.findByText("Saved Rome itinerary");
+    expect(document.activeElement).toBe(
+        screen.getByRole("group", { name: "Message versions" })
+    );
+    expect(screen.queryByText("Paris plan")).toBeNull();
+    expect(screen.queryByText("Load earlier messages")).toBeNull();
+    expect(
+        (
+            screen.getByRole("textbox", {
+                name: "Message Xenon",
+            }) as HTMLTextAreaElement
+        ).value
+    ).toBe("Keep my draft");
+    expect(fetcher).toHaveBeenCalledWith(
+        "/api/chats/" + id + "/selection",
+        expect.objectContaining({
+            method: "PUT",
+            body: JSON.stringify({
+                version_id: other,
+                expected_leaf_id: assistantId,
+            }),
+        })
+    );
+});
+
+test.each(["regenerate", "edit"] as const)(
+    "%s streams on a new path without old follow-ups",
+    async (operation) => {
+        const output = stream();
+        const outputId = "msg_alternate";
+        const inputId = operation === "edit" ? "msg_edit" : userId;
+        const previous = { ...run, status: "completed" as const };
+        const newRun = {
+            ...run,
+            input_message_id: inputId,
+            output_message_id: outputId,
+        };
+        const question =
+            operation === "edit"
+                ? "Plan one week in Rome"
+                : "Plan a weekend in Rome";
+        const oldPath = [
+            message(userId, "Plan a weekend in Rome"),
+            message(assistantId, "Old reply", previous),
+            message("msg_later", "Old follow-up"),
+        ];
+        let done = false;
+        const fetcher = installFetch((path) => {
+            if (path.endsWith("/runs")) return output.response;
+            if (
+                path.includes("leaf_id=") ||
+                (path.endsWith("/messages") && done)
+            )
+                return page([
+                    message(inputId, question),
+                    message(
+                        outputId,
+                        "A new reply",
+                        done ? { ...newRun, status: "completed" } : newRun
+                    ),
+                ]);
+            if (path.endsWith("/messages")) return page(oldPath);
+        });
+        render(<Chat initialChatId={id} />);
+        await screen.findByText("Old follow-up");
+        if (operation === "edit") {
+            const original = screen
+                .getByText("Plan a weekend in Rome")
+                .closest("li");
+            if (!original) throw new Error("Original prompt missing");
+            fireEvent.click(
+                within(original).getByRole("button", { name: "Edit message" })
+            );
+            fireEvent.change(
+                screen.getByRole("textbox", { name: "Edit message" }),
+                { target: { value: question } }
+            );
+            fireEvent.click(
+                screen.getByRole("button", { name: "Save and generate" })
+            );
+        } else {
+            fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+        }
+        await act(async () => {
+            output.send("accepted", newRun);
+            output.send("delta", { text: "A new reply" });
+        });
+        await screen.findByText("A new reply");
+        expect(screen.queryByText("Old follow-up")).toBeNull();
+        expect(
+            fetcher.mock.calls.filter(([path]) => path.includes("/messages"))
+        ).toHaveLength(1);
+        const body = {
+            operation,
+            expected_leaf_id: "msg_later",
+            target_message_id: operation === "edit" ? userId : assistantId,
+            ...(operation === "edit"
+                ? { content: [{ type: "text", text: question }] }
+                : {}),
+        };
+        const submitted = fetcher.mock.calls.find(([path]) =>
+            path.endsWith("/runs")
+        );
+        expect(JSON.parse(String(submitted?.[1]?.body))).toEqual(body);
+        done = true;
+        await act(async () => {
+            output.send("terminal", { ...newRun, status: "completed" });
+            output.close();
+        });
+        await waitFor(() =>
+            expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+        );
+    }
+);

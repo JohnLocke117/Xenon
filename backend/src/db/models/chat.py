@@ -146,3 +146,28 @@ class GenerationRun(Timestamps, Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     idempotency_key: Mapped[str] = mapped_column(String(200))
     request_fingerprint: Mapped[str] = mapped_column(Text)
+
+
+class BranchResume(Timestamps, Base):
+    """Remember the most recently selected leaf under a message version."""
+
+    __tablename__ = "branch_resume"
+    __table_args__ = (
+        UniqueConstraint("chat_id", "version_id", name="uq_branch_resume_version"),
+        Index("ix_branch_resume_chat_leaf", "chat_id", "leaf_id"),
+        ForeignKeyConstraint(
+            ["chat_id", "version_id"],
+            ["message.chat_id", "message.id"],
+            name="fk_branch_resume_version",
+        ),
+        ForeignKeyConstraint(
+            ["chat_id", "leaf_id"],
+            ["message.chat_id", "message.id"],
+            name="fk_branch_resume_leaf",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    chat_id: Mapped[UUID] = mapped_column(ForeignKey("chat.id", ondelete="CASCADE"))
+    version_id: Mapped[UUID]
+    leaf_id: Mapped[UUID]

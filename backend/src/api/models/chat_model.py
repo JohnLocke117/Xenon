@@ -125,6 +125,34 @@ class RunCreate(BaseModel):
         return self
 
 
+class EditRun(RunCreate):
+    """Replace a user message on a new path and generate a reply."""
+
+    operation: Literal["edit"]
+    target_message_id: MessageId
+
+
+class RegenerateRun(BaseModel):
+    """Generate a sibling of an existing assistant message."""
+
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["regenerate"]
+    expected_leaf_id: MessageId
+    target_message_id: MessageId
+
+
+type BranchRun = Annotated[EditRun | RegenerateRun, Field(discriminator="operation")]
+type RunSubmission = RunCreate | BranchRun
+
+
+class BranchSelection(BaseModel):
+    """Select another version at a fork on the current path."""
+
+    model_config = ConfigDict(extra="forbid")
+    version_id: MessageId
+    expected_leaf_id: MessageId
+
+
 class RunView(BaseModel):
     """Expose the durable state of an assistant generation."""
 
@@ -172,6 +200,15 @@ class RunView(BaseModel):
         )
 
 
+class MessageVersions(BaseModel):
+    """Locate a message among versions of the same turn."""
+
+    number: int
+    total: int
+    previous_id: str | None
+    next_id: str | None
+
+
 class MessageView(BaseModel):
     """Return one saved message and its associated generation, if any."""
 
@@ -181,6 +218,7 @@ class MessageView(BaseModel):
     content: list[Part]
     created_at: datetime
     run: RunView | None
+    versions: MessageVersions | None = None
 
 
 class MessagePage(BaseModel):
