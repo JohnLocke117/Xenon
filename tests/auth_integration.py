@@ -126,7 +126,9 @@ def verify(expire: str) -> None:
                 "code": parse_qs(urlsplit(code.headers["location"]).query)["code"][0],
             },
         ).json()
-        assert email in result.text, (result.status_code, result.url.path)
+        assert result.status_code == 200 and result.url.path == "/dashboard"
+        assert "Chat is coming soon" in result.text
+        assert email in client.get(ui + "/dashboard/settings").text
         assert client.get(ui + "/api/session").status_code == 200
         assert client.post(ui + "/api/session").status_code == 403
         assert (
@@ -145,7 +147,7 @@ def verify(expire: str) -> None:
             client.patch(api, headers=headers, json={"name": "Updated"}).json()["name"]
             == "Updated"
         )
-        assert "Updated" in client.get(ui + "/dashboard").text
+        assert 'value="Updated"' in client.get(ui + "/dashboard/settings").text
 
         def execute_fixture_sql(sql: str) -> None:
             """Update fixture data in the isolated database."""
@@ -186,7 +188,10 @@ def verify(expire: str) -> None:
             "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
         }
         assert client.post(pat_api, json=spec).status_code == 403
-        assert client.get(ui + "/dashboard/pats").status_code == 200
+        old_pat_page = client.get(ui + "/dashboard/pats")
+        assert old_pat_page.status_code in {307, 308}
+        assert old_pat_page.headers["location"] == "/dashboard/settings"
+        assert client.get(ui + "/dashboard/settings").status_code == 200
 
         def issue_pat() -> tuple[str, dict[str, str]]:
             created = client.post(pat_api, headers=mutation, json=spec)
@@ -236,8 +241,13 @@ def verify(expire: str) -> None:
 
         advance("access_expires_at")
         with ThreadPoolExecutor(max_workers=3) as executor:
-            responses = list(executor.map(client.get, [ui + "/dashboard"] * 3))
-            assert all("Updated" in r.text for r in responses)
+            responses = list(
+                executor.map(client.get, [ui + "/dashboard/settings"] * 3)
+            )
+            assert all(
+                r.status_code == 200 and 'value="Updated"' in r.text
+                for r in responses
+            )
         sessions = users + "/" + subject + "/sessions"
         assert client.get(sessions, headers=authorization).raise_for_status().json()
         advance(expire)

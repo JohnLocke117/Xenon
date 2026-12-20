@@ -2,6 +2,8 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export type PATMetadata = {
     token_id: string;
@@ -88,96 +90,134 @@ export function PATManager({
 
     return (
         <>
-            <form onSubmit={create}>
-                <label>
-                    Token name <input name="name" required maxLength={255} />
+            <form
+                onSubmit={create}
+                className="flex flex-col items-start gap-3 md:flex-row md:items-end"
+            >
+                <label className="w-full min-w-0 space-y-2 text-sm font-medium md:flex-1">
+                    <span>Token name</span>{" "}
+                    <Input name="name" required maxLength={255} />
                 </label>{" "}
-                <label>
-                    Expiration{" "}
-                    <select name="days" defaultValue="30">
+                <label className="w-full space-y-2 text-sm font-medium md:w-32 md:shrink-0">
+                    <span>Expiration</span>{" "}
+                    <select
+                        name="days"
+                        defaultValue="30"
+                        className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                    >
                         <option value="7">7 days</option>
                         <option value="30">30 days</option>
                         <option value="90">90 days</option>
                     </select>
                 </label>{" "}
-                <button disabled={busy || updating || !!token}>
+                <Button
+                    className="shrink-0"
+                    disabled={busy || updating || !!token}
+                >
                     Create token
-                </button>
+                </Button>
             </form>
             {token && (
-                <section aria-label="New token">
+                <section
+                    aria-label="New token"
+                    className="mt-5 space-y-3 rounded-lg border p-4 text-sm"
+                >
                     <p>Copy your token now. You can view it only once.</p>
-                    <input
+                    <Input
                         aria-label="New personal access token"
                         readOnly
                         value={token}
                         onFocus={(event) => event.currentTarget.select()}
                     />
-                    <button onClick={() => void copy()}>Copy token</button>
-                    <button
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void copy()}
+                    >
+                        Copy token
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="ghost"
                         onClick={() => {
                             setToken("");
                             setMessage("");
                         }}
                     >
                         Done
-                    </button>
+                    </Button>
                 </section>
             )}
-            {error && <p role="alert">{error}</p>}
-            {message && <p role="status">{message}</p>}
+            {error && (
+                <p role="alert" className="mt-3 text-sm text-red-300">
+                    {error}
+                </p>
+            )}
+            {message && (
+                <p role="status" className="mt-3 text-sm text-muted-foreground">
+                    {message}
+                </p>
+            )}
             {tokens.length === 0 ? (
-                <p>You haven’t created any tokens yet.</p>
+                <p className="mt-5 text-sm text-muted-foreground">
+                    You haven’t created any tokens yet.
+                </p>
             ) : (
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Expires (UTC)</th>
-                            <th>Status</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {tokens.map((entry) => (
-                            <tr key={entry.token_id}>
-                                <th scope="row">{entry.name}</th>
-                                <td>
-                                    <time dateTime={entry.expires_at}>
+                <ul
+                    aria-label="Personal access tokens"
+                    className="mt-5 divide-y divide-border border-y"
+                >
+                    {tokens.map((entry) => (
+                        <li
+                            key={entry.token_id}
+                            className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+                        >
+                            <div className="min-w-0 space-y-1">
+                                <p className="font-medium wrap-anywhere">
+                                    {entry.name}
+                                </p>
+                                <p className="text-muted-foreground">
+                                    <span>
+                                        {entry.revoked_at
+                                            ? "Revoked"
+                                            : Date.parse(entry.expires_at) <=
+                                                now
+                                              ? "Expired"
+                                              : "Active"}
+                                    </span>
+                                    {" · Expires "}
+                                    <time
+                                        className="whitespace-nowrap"
+                                        dateTime={entry.expires_at}
+                                    >
                                         {entry.expires_at.slice(0, 10)}
                                     </time>
-                                </td>
-                                <td>
-                                    {entry.revoked_at
-                                        ? "Revoked"
-                                        : Date.parse(entry.expires_at) <= now
-                                          ? "Expired"
-                                          : "Active"}
-                                </td>
-                                <td>
-                                    {!entry.revoked_at && (
-                                        <button
-                                            aria-label={`Revoke ${entry.name}`}
-                                            disabled={busy || updating}
-                                            onClick={() =>
-                                                void mutate(
-                                                    `/api/pats/${entry.token_id}`,
-                                                    {
-                                                        method: "DELETE",
-                                                        headers:
-                                                            mutationHeaders,
-                                                    }
-                                                )
+                                    {" UTC"}
+                                </p>
+                            </div>
+                            {!entry.revoked_at && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    aria-label={`Revoke ${entry.name}`}
+                                    disabled={busy || updating}
+                                    onClick={() =>
+                                        void mutate(
+                                            `/api/pats/${entry.token_id}`,
+                                            {
+                                                method: "DELETE",
+                                                headers: mutationHeaders,
                                             }
-                                        >
-                                            Revoke
-                                        </button>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+                                        )
+                                    }
+                                >
+                                    Revoke
+                                </Button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
             )}
         </>
     );

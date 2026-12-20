@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import Dashboard from "@/app/dashboard/page";
 import PATPage from "@/app/dashboard/pats/page";
+import Settings from "@/app/dashboard/settings/page";
+import DashboardLayout from "@/app/dashboard/layout";
 import Login from "@/app/login/page";
 import Signup from "@/app/signup/page";
 import Home from "@/app/page";
@@ -21,7 +23,7 @@ vi.mock("next/navigation", () => ({
     },
 }));
 
-test("dashboard shows the authenticated user's profile and account controls", async () => {
+test("dashboard presents an unavailable chat and navigation to settings", async () => {
     vi.mocked(profile).mockResolvedValue({
         deadline: 123,
         response: Response.json({
@@ -31,24 +33,39 @@ test("dashboard shows the authenticated user's profile and account controls", as
         }),
     });
     const page = renderToStaticMarkup(await Dashboard());
-    expect(page).toContain("Hello Alice!");
-    expect(page).toContain('href="/dashboard/pats"');
-    expect(page).toContain("Permanently delete my account");
+    expect(page).toContain("Chat is coming soon");
+    expect(page).toContain('aria-label="Send message"');
+    expect(page).toContain('disabled=""');
+    const layout = renderToStaticMarkup(
+        <DashboardLayout>
+            <div />
+        </DashboardLayout>
+    );
+    expect(layout).toContain('href="/dashboard/settings"');
+    expect(layout).toContain('id="logout"');
 });
 
-test("token page handles expired sessions and upstream outages", async () => {
+test("settings preserves account controls and handles token loading errors", async () => {
+    vi.mocked(profile).mockImplementation(async () => ({
+        deadline: 123,
+        response: Response.json({
+            name: "Alice",
+            email: "alice@example.invalid",
+            role: "basic",
+        }),
+    }));
     vi.mocked(loadPATPage).mockResolvedValueOnce({
         now: 0,
         deadline: 0,
         response: new Response(null, { status: 403 }),
     });
-    await expect(PATPage()).rejects.toThrow("/login?expired=1");
+    await expect(Settings()).rejects.toThrow("/login?expired=1");
     vi.mocked(loadPATPage).mockResolvedValueOnce({
         now: 0,
         deadline: 0,
         response: new Response(null, { status: 503 }),
     });
-    await expect(PATPage()).rejects.toThrow(
+    await expect(Settings()).rejects.toThrow(
         "Could not load personal access tokens"
     );
     vi.mocked(loadPATPage).mockResolvedValueOnce({
@@ -56,9 +73,11 @@ test("token page handles expired sessions and upstream outages", async () => {
         deadline: 123,
         response: Response.json([]),
     });
-    expect(renderToStaticMarkup(await PATPage())).toContain(
-        "Back to dashboard"
-    );
+    const page = renderToStaticMarkup(await Settings());
+    expect(page).toContain("alice@example.invalid");
+    expect(page).toContain("Personal access tokens");
+    expect(page).toContain("Permanently delete my account");
+    expect(() => PATPage()).toThrow("/dashboard/settings");
 });
 
 test("public navigation exposes login and registration and explains an expired session", async () => {
@@ -69,7 +88,7 @@ test("public navigation exposes login and registration and explains an expired s
     );
     expect(page).toContain('href="/login"');
     expect(page).toContain('href="/signup"');
-    expect(renderToStaticMarkup(<Signup />)).toContain("Continue to Sign Up");
+    expect(renderToStaticMarkup(<Signup />)).toContain("Continue to sign up");
     expect(
         renderToStaticMarkup(
             await Login({ searchParams: Promise.resolve({ expired: "1" }) })
