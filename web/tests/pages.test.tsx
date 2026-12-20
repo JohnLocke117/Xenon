@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
     },
 }));
 
-test("dashboard presents an unavailable chat and navigation to settings", async () => {
+test("dashboard presents a chat composer and navigation to settings", async () => {
     vi.mocked(profile).mockResolvedValue({
         deadline: 123,
         response: Response.json({
@@ -33,7 +33,7 @@ test("dashboard presents an unavailable chat and navigation to settings", async 
         }),
     });
     const page = renderToStaticMarkup(await Dashboard());
-    expect(page).toContain("Chat is coming soon");
+    expect(page).toContain("Message Xenon");
     expect(page).toContain('aria-label="Send message"');
     expect(page).toContain('disabled=""');
     const layout = renderToStaticMarkup(

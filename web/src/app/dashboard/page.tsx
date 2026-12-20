@@ -1,7 +1,7 @@
-import { ArrowUp, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { profile } from "@/lib/backend";
 import { config } from "@/lib/config";
-import { Button } from "@/components/ui/button";
+import { Chat } from "./chat";
 import { Activity } from "./activity";
 
 export default async function DashboardPage() {
@@ -25,25 +25,7 @@ export default async function DashboardPage() {
                 <p className="mt-3 text-sm text-muted-foreground">
                     Your space for ideas, questions, and conversations.
                 </p>
-                <div className="mt-10 rounded-xl border bg-card p-3 text-left shadow-xl shadow-black/10">
-                    <label htmlFor="chat-composer" className="sr-only">
-                        Message Xenon
-                    </label>
-                    <textarea
-                        id="chat-composer"
-                        disabled
-                        placeholder="Ask Xenon anything..."
-                        className="min-h-24 w-full resize-none bg-transparent p-2 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-70"
-                    />
-                    <div className="flex items-center justify-between border-t pt-3">
-                        <span className="px-2 text-xs text-muted-foreground">
-                            Chat is coming soon
-                        </span>
-                        <Button disabled size="sm" aria-label="Send message">
-                            <ArrowUp size={16} aria-hidden="true" />
-                        </Button>
-                    </div>
-                </div>
+                <Chat />
             </div>
         </main>
     );

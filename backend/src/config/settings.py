@@ -1,7 +1,7 @@
 """Central configuration for the API and Alembic."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 from .config_models import Config
+from .llm import LLMSettings
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -33,6 +34,7 @@ class Settings:
 
     config: Config
     secrets: Secrets
+    llm: LLMSettings = field(default_factory=LLMSettings)
 
     @property
     def database_url(self) -> str:
@@ -57,7 +59,13 @@ def load_config() -> Config:
     return Config.model_validate(raw)
 
 
-settings = Settings(config=load_config(), secrets=Secrets())
+settings = Settings(
+    config=load_config(),
+    secrets=Secrets(),
+    llm=LLMSettings(_env_file=ROOT / "backend/.env"),
+)
+if settings.config.production and settings.llm.llm_provider == "mock":
+    raise ValueError("The mock LLM provider is disabled in production")
 
 
 def get_settings() -> Settings:

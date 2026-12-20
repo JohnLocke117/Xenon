@@ -19,7 +19,8 @@ async function request(
     access: string,
     path: string,
     method: string,
-    body?: string
+    body?: string,
+    signal?: AbortSignal
 ) {
     const web = config().web;
     return fetch(web.backend_url + path, {
@@ -34,7 +35,7 @@ async function request(
         body,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(web.timeout_seconds * 1000),
+        signal: signal ?? AbortSignal.timeout(web.timeout_seconds * 1000),
     });
 }
 export async function provisionUser(access: string): Promise<XenonUser> {
@@ -100,4 +101,19 @@ export async function patRequest(operation: PATRequest) {
 export async function loadPATPage() {
     const result = await patRequest({ method: "GET" });
     return { ...result, now: Date.now() };
+}
+
+export async function chatRequest(body: string, signal: AbortSignal) {
+    const id = await sessionId();
+    const session = id && (await resolveSession(id, "access"));
+    if (!session) return new Response(null, { status: 401 });
+    const response = await request(
+        session.access,
+        "/api/v1/chat",
+        "POST",
+        body,
+        signal
+    );
+    if (response.status === 401) await revoke(id);
+    return response;
 }

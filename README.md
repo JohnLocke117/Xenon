@@ -31,3 +31,47 @@ application scope, while SonarQube applies its quality gate to new code.
 See [authentication architecture](docs/Engineering/High-Level-Architecture.md) for deployment boundaries and operational recovery.
 
 For local API TLS, mount your trusted localhost certificate chain and private key as `tmp/tls/fullchain.pem` and `tmp/tls/privkey.pem`, restrict key permissions, run `GATEWAY_MODE=tls docker compose --env-file infra/.env up -d nginx`. Keep GATEWAY_MODE set for subsequent Compose commands. Use HTTPS for gateway requests in that configuration.
+
+### Local chat generation
+
+Set `LLM_PROVIDER=mock` in `backend/.env` and restart the API. With Docker
+Compose, recreate the API container so it picks up the changed environment.
+Sign in, send a message from the dashboard, and watch the response appear in
+chunks. Click **Stop** during a response to cancel it and keep the text already
+received. The transcript is held in the current page. The API accepts a
+conversation snapshot, and there is no conversation database in this slice.
+
+| Backend setting | Default | Effect |
+| --- | --- | --- |
+| `LLM_PROVIDER` | `disabled` | Select `mock` to enable local generation. |
+| `MOCK_LLM_FIXTURE` | `default` | Choose `default`, `short`, `technical`, or `mixed`. |
+| `MOCK_LLM_SCENARIO` | `success` | Choose one of the scenarios below. |
+| `MOCK_LLM_TTFT_MS` | `300` | Delay before the first text chunk. |
+| `MOCK_LLM_CHUNK_DELAY_MS` | `25` | Delay between chunks. |
+| `MOCK_LLM_CHUNK_SIZE` | `8` | Unicode code points per chunk. |
+| `MOCK_LLM_JITTER_MS` | `0` | Maximum seeded variation in each inter-chunk delay. |
+| `MOCK_LLM_SEED` | `42` | Seed used independently for each request. |
+| `MOCK_LLM_RESPONSE_CHARS` | unset | Exact text length for a successful response. Repeats or clips the fixture as needed. |
+
+The default fixture gives a conversational reply to any prompt. Set
+`MOCK_LLM_FIXTURE=mixed` to verify that assistant replies render Markdown as they
+stream, including highlighted code, tables, inline and display math, and Unicode.
+
+Use `slow_start` or `slow_stream` to multiply the corresponding delay by five.
+Choose `empty` or `truncated` for successful edge cases. `error_before` and
+`rate_limit` return an HTTP problem before streaming, while `error_midstream`
+returns a problem after partial text. `timeout` emits a timeout problem after the
+configured first-chunk delay. For cancellation, use `slow_stream` with the
+`technical` fixture and click **Stop**. Set both delays and jitter to zero to
+exercise the provider without wait time.
+
+Authenticated clients can POST a message snapshot to `/api/v1/chat`. Set
+`stream: true` to get newline-delimited JSON events (`start`, `delta`, and
+`done` or `error`). Omit it to receive a complete JSON response. Mock usage
+contains approximate token counts marked as simulated, zero cost, and measured
+generation timings.
+
+To add a real provider, implement the normalized generation contract in
+`backend/src/llm/provider.py` and register its configuration and selection in the
+backend. Provider changes take effect on API restart. The mock is blocked in
+production, and generation errors never fall back to another provider.

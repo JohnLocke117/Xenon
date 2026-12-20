@@ -1,5 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "katex/dist/katex.min.css";
+
+@source "../../node_modules/streamdown/dist/*.js";
+@source "../../node_modules/@streamdown/code/dist/*.js";
+@source "../../node_modules/@streamdown/math/dist/*.js";
 
 @theme inline {
     --color-background: #0a0a0b;
@@ -8,6 +13,7 @@
     --color-card-foreground: #f4f4f5;
     --color-primary: #f4f4f5;
     --color-primary-foreground: #18181b;
+    --color-muted: #222225;
     --color-muted-foreground: #a1a1aa;
     --color-accent: #27272a;
     --color-border: #303035;

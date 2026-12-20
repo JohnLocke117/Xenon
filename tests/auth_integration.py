@@ -127,7 +127,7 @@ def verify(expire: str) -> None:
             },
         ).json()
         assert result.status_code == 200 and result.url.path == "/dashboard"
-        assert "Chat is coming soon" in result.text
+        assert "Message Xenon" in result.text
         assert email in client.get(ui + "/dashboard/settings").text
         assert client.get(ui + "/api/session").status_code == 200
         assert client.post(ui + "/api/session").status_code == 403
