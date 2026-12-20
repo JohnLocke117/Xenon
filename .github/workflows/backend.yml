@@ -1,6 +1,7 @@
 name: Backend CI
 on:
   pull_request:
+    branches: [dev, main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -175,7 +176,7 @@ jobs:
             -Dsonar.inclusions=src/**,main.py
             -Dsonar.pullrequest.key=${{ inputs.fork_pr }}
             -Dsonar.pullrequest.branch=${{ steps.prepare.outputs.branch }}
-            -Dsonar.pullrequest.base=main
+            -Dsonar.pullrequest.base=${{ steps.prepare.outputs.base }}
             -Dsonar.qualitygate.wait=true
       - name: Analyze web
         uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
@@ -189,7 +190,7 @@ jobs:
             -Dsonar.inclusions=src/**
             -Dsonar.pullrequest.key=${{ inputs.fork_pr }}
             -Dsonar.pullrequest.branch=${{ steps.prepare.outputs.branch }}
-            -Dsonar.pullrequest.base=main
+            -Dsonar.pullrequest.base=${{ steps.prepare.outputs.base }}
             -Dsonar.qualitygate.wait=true
       - name: Record fork Sonar review
         if: always() && steps.prepare.outcome == 'success'

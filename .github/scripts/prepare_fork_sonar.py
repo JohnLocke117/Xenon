@@ -16,14 +16,15 @@ pr = json.loads(
 )
 sha = pr["head"]["sha"]
 branch = pr["head"]["ref"]
+base = pr["base"]["ref"]
 if (
     pr["state"] != "open"
-    or pr["base"]["ref"] != "main"
+    or base not in {"dev", "main"}
     or pr["head"]["repo"]["full_name"].lower() == repository.lower()
     or not re.fullmatch(r"[0-9a-f]{40}", sha)
     or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch)
 ):
-    raise SystemExit("Expected an open fork PR against main with a safe branch name")
+    raise SystemExit("Expected an open fork PR against dev or main with a safe branch name")
 
 subprocess.run(
     ["git", "fetch", "--no-tags", "origin", f"refs/pull/{pr_number}/head"], check=True
@@ -51,4 +52,4 @@ for entry in entries.split(b"\0"):
     output.write_bytes(subprocess.check_output(["git", "cat-file", "blob", object_id]))
 
 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-    output.write(f"sha={sha}\nbranch={branch}\n")
+    output.write(f"sha={sha}\nbranch={branch}\nbase={base}\n")
