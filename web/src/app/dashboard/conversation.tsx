@@ -1,0 +1,652 @@
+"use client";
+
+import { createCodePlugin } from "@streamdown/code";
+import { createMathPlugin } from "@streamdown/math";
+import { ArrowUp } from "lucide-react";
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+} from "react";
+import { Streamdown } from "streamdown";
+import { Button } from "@/components/ui/button";
+import {
+    chatFetch,
+    ChatHttpError,
+    isActive,
+    readChat,
+    readChatEvents,
+    readHistory,
+    readRun,
+    type ChatHistory,
+    type ChatMessage,
+    type ChatRun,
+    type SavedChat,
+} from "@/lib/chat-client";
+
+const markdownPlugins = {
+    code: createCodePlugin({ themes: ["github-dark", "github-dark"] }),
+    math: createMathPlugin({ singleDollarTextMath: true }),
+};
+const unsupportedMarkdownElements = ["img"];
+const EMPTY_HISTORY: ChatHistory = {
+    leaf_id: null,
+    items: [],
+    next_cursor: null,
+};
+const RUN_POLL_MS = 1500;
+
+type Submission = { key: string; text: string; leaf: string | null };
+
+function runNotice(run: ChatRun, hasText = true) {
+    switch (run.status) {
+        case "pending":
+        case "running":
+            return run.cancellation_requested
+                ? "Stopping response…"
+                : "Generating response…";
+        case "cancelled":
+            return "Response stopped.";
+        case "interrupted":
+            return "Response interrupted. Saved text is available.";
+        case "failed":
+            return run.problem?.detail ?? "The response failed.";
+        case "completed":
+            if (!hasText) return "The model returned an empty response.";
+            if (run.finish_reason === "length")
+                return "The response was truncated.";
+            return "";
+    }
+}
+
+function mergeHistory(current: ChatHistory, latest: ChatHistory): ChatHistory {
+    // Matching the earliest fetched node establishes that its ancestors are unchanged.
+    const first = latest.items[0];
+    if (!first) return latest;
+    const earlier = current.items.findIndex((item) => item.id === first.id);
+    if (earlier <= 0) return latest;
+    return {
+        ...latest,
+        items: [...current.items.slice(0, earlier), ...latest.items],
+        next_cursor: current.next_cursor,
+    };
+}
+
+async function fetchHistory(id: string, signal?: AbortSignal) {
+    const response = await chatFetch("/" + id + "/messages", { signal });
+    return readHistory(await response.json());
+}
+
+async function readConversation(id: string, signal?: AbortSignal) {
+    const [metadata, history] = await Promise.all([
+        chatFetch("/" + id, { signal }),
+        fetchHistory(id, signal),
+    ]);
+    return { chat: readChat(await metadata.json()), history };
+}
+
+type Props = {
+    chatId: string | null;
+    onChanged: () => void;
+    onDeleted: () => void;
+    reportError: (error: unknown) => string;
+};
+
+export function Conversation({
+    chatId,
+    onChanged,
+    onDeleted,
+    reportError,
+}: Props) {
+    const [chat, setChat] = useState<SavedChat | null>(null);
+    const [history, setHistory] = useState<ChatHistory>(EMPTY_HISTORY);
+    const [draft, setDraft] = useState("");
+    const [notice, setNotice] = useState("");
+    const [sending, setSending] = useState(false);
+    const [loadingHistory, setLoadingHistory] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [title, setTitle] = useState("");
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [retry, setRetry] = useState<Submission | null>(null);
+    const controller = useRef<AbortController | null>(null);
+
+    const load = useCallback(async (id: string, signal?: AbortSignal) => {
+        const conversation = await readConversation(id, signal);
+        if (!signal?.aborted) {
+            setChat(conversation.chat);
+            setHistory((current) =>
+                mergeHistory(current, conversation.history)
+            );
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!chatId) return;
+        const loadController = new AbortController();
+        void readConversation(chatId, loadController.signal)
+            .then((conversation) => {
+                if (loadController.signal.aborted) return;
+                setChat(conversation.chat);
+                setHistory((current) =>
+                    mergeHistory(current, conversation.history)
+                );
+            })
+            .catch((error: unknown) => {
+                if (!loadController.signal.aborted)
+                    setNotice(reportError(error));
+            });
+        return () => {
+            loadController.abort();
+            controller.current?.abort();
+        };
+    }, [chatId, reportError]);
+
+    const lastMessage = history.items.at(-1);
+    const activeRun = lastMessage?.run ?? null;
+    const activeRunId = isActive(activeRun) ? activeRun?.id : undefined;
+
+    useEffect(() => {
+        if (!chatId || !activeRunId || sending) return;
+        const pollController = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        async function poll(id: string) {
+            try {
+                const latest = await fetchHistory(id, pollController.signal);
+                if (pollController.signal.aborted) return;
+                setHistory((current) => mergeHistory(current, latest));
+                const run = latest.items.at(-1)?.run;
+                if (isActive(run))
+                    timer = setTimeout(() => void poll(id), RUN_POLL_MS);
+                else setNotice("");
+            } catch (error: unknown) {
+                if (!pollController.signal.aborted) {
+                    setNotice(reportError(error));
+                    if (
+                        !(error instanceof ChatHttpError) ||
+                        error.status >= 500
+                    )
+                        timer = setTimeout(() => void poll(id), RUN_POLL_MS);
+                }
+            }
+        }
+        timer = setTimeout(() => void poll(chatId), RUN_POLL_MS);
+        return () => {
+            clearTimeout(timer);
+            pollController.abort();
+        };
+    }, [activeRunId, chatId, reportError, sending]);
+
+    function putRun(run: ChatRun) {
+        setHistory((current) => ({
+            ...current,
+            items: current.items.map((message) =>
+                message.id === run.output_message_id &&
+                (isActive(message.run) || !isActive(run))
+                    ? { ...message, run }
+                    : message
+            ),
+        }));
+    }
+
+    async function send(submission: Submission) {
+        if (!chatId || !chat || controller.current || activeRunId) return;
+        const requestController = new AbortController();
+        controller.current = requestController;
+        setSending(true);
+        setNotice("");
+        setRetry(null);
+        const optimisticId = "pending-" + submission.key;
+        const authored: ChatMessage = {
+            id: optimisticId,
+            role: "user",
+            content: [{ type: "text", text: submission.text }],
+            run: null,
+        };
+        setHistory((current) => ({
+            ...current,
+            items: [...current.items, authored],
+        }));
+        let accepted: ChatRun | null = null;
+        let terminal: ChatRun | null = null;
+        let receivedText = false;
+        try {
+            const response = await chatFetch("/" + chatId + "/runs", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": submission.key,
+                },
+                body: JSON.stringify({
+                    expected_leaf_id: submission.leaf,
+                    content: authored.content,
+                }),
+                signal: requestController.signal,
+            });
+            if (
+                response.headers
+                    .get("content-type")
+                    ?.includes("application/json")
+            ) {
+                accepted = readRun(await response.json());
+                setDraft("");
+                await load(chatId, requestController.signal);
+                onChanged();
+                return;
+            }
+            if (!response.body)
+                throw new Error("The response stream was missing.");
+            for await (const event of readChatEvents(response.body)) {
+                if (event.type === "accepted") {
+                    accepted = event.run;
+                    setDraft("");
+                    const run = event.run;
+                    setHistory((current) => ({
+                        ...current,
+                        leaf_id: run.output_message_id,
+                        items: [
+                            ...current.items.map((message) =>
+                                message.id === optimisticId
+                                    ? { ...message, id: run.input_message_id }
+                                    : message
+                            ),
+                            {
+                                id: run.output_message_id,
+                                role: "assistant",
+                                content: [],
+                                run,
+                            },
+                        ],
+                    }));
+                    onChanged();
+                } else if (event.type === "delta" && accepted) {
+                    const id = accepted.output_message_id;
+                    receivedText ||= event.text.length > 0;
+                    setHistory((current) => ({
+                        ...current,
+                        items: current.items.map((message) =>
+                            message.id === id
+                                ? {
+                                      ...message,
+                                      content: [
+                                          {
+                                              type: "markdown",
+                                              text:
+                                                  (message.content[0]?.text ??
+                                                      "") + event.text,
+                                          },
+                                      ],
+                                  }
+                                : message
+                        ),
+                    }));
+                } else if (event.type === "terminal") {
+                    terminal = event.run;
+                    putRun(event.run);
+                    break;
+                } else if (event.type === "error") {
+                    throw new Error(event.detail);
+                }
+            }
+            if (!terminal)
+                throw new Error("The response connection ended early.");
+            setNotice(runNotice(terminal, receivedText));
+            await load(chatId, requestController.signal);
+        } catch (error: unknown) {
+            if (requestController.signal.aborted) return;
+            setNotice(reportError(error));
+            if (!accepted) {
+                setHistory((current) => ({
+                    ...current,
+                    items: current.items.filter(
+                        (message) => message.id !== optimisticId
+                    ),
+                }));
+                if (!(error instanceof ChatHttpError) || error.status >= 500) {
+                    setRetry(submission);
+                    return;
+                }
+            }
+            if (
+                !terminal &&
+                (accepted ||
+                    (error instanceof ChatHttpError && error.status === 409))
+            ) {
+                await load(chatId, requestController.signal).catch(
+                    (loadError: unknown) => {
+                        if (!requestController.signal.aborted)
+                            setNotice(reportError(loadError));
+                    }
+                );
+            }
+        } finally {
+            controller.current = null;
+            setSending(false);
+        }
+    }
+
+    async function stop() {
+        if (!chatId || !activeRun) return;
+        try {
+            const response = await chatFetch(
+                "/" + chatId + "/runs/" + activeRun.id + "/cancellation",
+                {
+                    method: "PUT",
+                }
+            );
+            const run = readRun(await response.json());
+            putRun(run);
+            if (!isActive(run)) await load(chatId);
+        } catch (error: unknown) {
+            setNotice(reportError(error));
+        }
+    }
+
+    async function update(fields: { title: string } | { archived: boolean }) {
+        if (!chat) return;
+        setSaving(true);
+        setNotice("");
+        try {
+            const response = await chatFetch("/" + chat.id, {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    "If-Match": '"' + chat.revision + '"',
+                },
+                body: JSON.stringify(fields),
+            });
+            setChat(readChat(await response.json()));
+            setEditing(false);
+            onChanged();
+        } catch (error: unknown) {
+            setNotice(reportError(error));
+            if (error instanceof ChatHttpError && error.status === 412)
+                await load(chat.id).catch((loadError: unknown) =>
+                    setNotice(reportError(loadError))
+                );
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function remove() {
+        if (!chat) return;
+        setSaving(true);
+        try {
+            await chatFetch("/" + chat.id, { method: "DELETE" });
+            onDeleted();
+        } catch (error: unknown) {
+            setNotice(reportError(error));
+        } finally {
+            setSaving(false);
+            setConfirmDelete(false);
+        }
+    }
+
+    async function loadEarlier() {
+        if (!chat || !history.next_cursor) return;
+        setLoadingHistory(true);
+        try {
+            const response = await chatFetch(
+                "/" +
+                    chat.id +
+                    "/messages?cursor=" +
+                    encodeURIComponent(history.next_cursor)
+            );
+            const page = readHistory(await response.json());
+            setHistory((current) => {
+                if (current.next_cursor !== history.next_cursor) return current;
+                return {
+                    ...current,
+                    items: [...page.items, ...current.items],
+                    next_cursor: page.next_cursor,
+                };
+            });
+        } catch (error: unknown) {
+            setNotice(reportError(error));
+        } finally {
+            setLoadingHistory(false);
+        }
+    }
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const text = draft.trim();
+        if (text && !retry)
+            void send({
+                key: crypto.randomUUID(),
+                text,
+                leaf: history.leaf_id,
+            });
+    }
+
+    const statusText =
+        notice ||
+        (activeRun && runNotice(activeRun, !!lastMessage?.content.length)) ||
+        (sending
+            ? "Sending message…"
+            : chatId && !chat
+              ? "Loading conversation…"
+              : "");
+
+    return (
+        <section aria-label="Conversation" className="min-w-0 space-y-5">
+            {chat && (
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+                    {editing ? (
+                        <form
+                            className="flex flex-wrap items-center gap-2"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                if (title.trim())
+                                    void update({ title: title.trim() });
+                            }}
+                        >
+                            <label className="sr-only" htmlFor="chat-title">
+                                Conversation title
+                            </label>
+                            <input
+                                id="chat-title"
+                                className="rounded-md border bg-card px-3 py-2"
+                                maxLength={255}
+                                value={title}
+                                onChange={(event) =>
+                                    setTitle(event.target.value)
+                                }
+                            />
+                            <Button
+                                size="sm"
+                                disabled={saving || !title.trim()}
+                            >
+                                Save title
+                            </Button>
+                            <Button
+                                size="sm"
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setEditing(false)}
+                            >
+                                Cancel
+                            </Button>
+                        </form>
+                    ) : (
+                        <h1 className="min-w-0 text-xl font-semibold wrap-anywhere">
+                            {chat.title}
+                        </h1>
+                    )}
+                    <div className="flex flex-wrap gap-1">
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() => {
+                                setTitle(chat.title);
+                                setEditing(true);
+                            }}
+                        >
+                            Rename
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={saving || sending || !!activeRunId}
+                            onClick={() =>
+                                void update({ archived: !chat.archived_at })
+                            }
+                        >
+                            {chat.archived_at ? "Restore" : "Archive"}
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={saving || sending || !!activeRunId}
+                            onClick={() => setConfirmDelete(true)}
+                        >
+                            Delete
+                        </Button>
+                    </div>
+                </header>
+            )}
+            {confirmDelete && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive p-3">
+                    <p className="mr-auto text-sm">
+                        Permanently delete this conversation?
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setConfirmDelete(false)}
+                    >
+                        Keep chat
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={saving}
+                        onClick={() => void remove()}
+                    >
+                        Delete permanently
+                    </Button>
+                </div>
+            )}
+            {history.next_cursor && (
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={loadingHistory || sending || !!activeRunId}
+                    onClick={() => void loadEarlier()}
+                >
+                    Load earlier messages
+                </Button>
+            )}
+            {history.items.length > 0 && (
+                <ol aria-label="Chat messages" className="space-y-3">
+                    {history.items.map((message) => (
+                        <li
+                            key={message.id}
+                            className="rounded-xl border bg-card p-4 text-sm"
+                        >
+                            <p className="mb-1 font-medium">
+                                {message.role === "user" ? "You" : "Assistant"}
+                            </p>
+                            {message.content.map((part, index) =>
+                                part.type === "markdown" ? (
+                                    <Streamdown
+                                        key={index}
+                                        className="min-w-0 wrap-anywhere overflow-x-auto"
+                                        plugins={markdownPlugins}
+                                        isAnimating={isActive(message.run)}
+                                        skipHtml
+                                        disallowedElements={
+                                            unsupportedMarkdownElements
+                                        }
+                                    >
+                                        {part.text}
+                                    </Streamdown>
+                                ) : (
+                                    <p
+                                        key={index}
+                                        className="whitespace-pre-wrap wrap-anywhere"
+                                    >
+                                        {part.text}
+                                    </p>
+                                )
+                            )}
+                        </li>
+                    ))}
+                </ol>
+            )}
+            <form onSubmit={submit} className="rounded-xl border bg-card p-3">
+                <label htmlFor="chat-composer" className="sr-only">
+                    Message Xenon
+                </label>
+                <textarea
+                    id="chat-composer"
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    maxLength={16_000}
+                    disabled={!chat || !!chat.archived_at || sending || !!retry}
+                    placeholder={
+                        chat
+                            ? "Ask Xenon anything…"
+                            : "Start a new chat to send a message"
+                    }
+                    className="min-h-24 w-full resize-y rounded bg-transparent p-2 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                    <span
+                        role="status"
+                        className="text-xs text-muted-foreground"
+                    >
+                        {statusText}
+                    </span>
+                    {activeRunId ? (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={activeRun?.cancellation_requested}
+                            onClick={() => void stop()}
+                        >
+                            Stop
+                        </Button>
+                    ) : retry ? (
+                        <div className="flex gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setRetry(null)}
+                            >
+                                Edit draft
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => void send(retry)}
+                            >
+                                Retry send
+                            </Button>
+                        </div>
+                    ) : (
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={
+                                !chat ||
+                                !!chat.archived_at ||
+                                !draft.trim() ||
+                                sending
+                            }
+                            aria-label="Send message"
+                        >
+                            <ArrowUp size={16} aria-hidden="true" />
+                        </Button>
+                    )}
+                </div>
+            </form>
+        </section>
+    );
+}

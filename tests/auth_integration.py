@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import html
+import json
 import re
 import secrets
 import subprocess
@@ -212,6 +213,87 @@ def verify(expire: str) -> None:
             client.get(api, headers=pat_headers).raise_for_status().json()["email"]
             == email
         )
+        # Exercise both the same-origin SSE proxy and public PAT gateway.
+        chat_url = ui + "/api/chats"
+        chat_origin = {"Origin": ui}
+        chat = client.post(
+            chat_url, headers=chat_origin, json={"title": "Integration chat"}
+        )
+        assert chat.status_code == 201
+        chat_id = chat.json()["id"]
+        body = {
+            "expected_leaf_id": None,
+            "content": [{"type": "text", "text": "Hello Xenon"}],
+        }
+        run_key = "integration-turn"
+        with client.stream(
+            "POST",
+            f"{chat_url}/{chat_id}/runs",
+            headers=chat_origin | {"Idempotency-Key": run_key},
+            json=body,
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            lines = list(response.iter_lines())
+            assert "event: accepted" in lines
+            assert "event: delta" in lines
+            assert "event: terminal" in lines
+        public_chat = gateway + f"/api/v1/chats/{chat_id}"
+        replay = client.post(
+            public_chat + "/runs",
+            headers=pat_headers | {"Idempotency-Key": run_key},
+            json=body,
+        )
+        assert replay.status_code == 200 and replay.json()["status"] == "completed"
+        history = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        assert [message["role"] for message in history["items"]] == [
+            "user",
+            "assistant",
+        ]
+        follow_up = {**body, "expected_leaf_id": history["leaf_id"]}
+        with client.stream(
+            "POST",
+            f"{chat_url}/{chat_id}/runs",
+            headers=chat_origin | {"Idempotency-Key": "integration-stop"},
+            json=follow_up,
+        ) as response:
+            assert response.status_code == 200
+            frames = response.iter_lines()
+            assert next(frames) == "event: accepted"
+            accepted = json.loads(next(frames).removeprefix("data: "))
+            for line in frames:
+                if line == "event: delta":
+                    path = f"{chat_url}/{chat_id}/runs/{accepted['id']}/cancellation"
+                    stopped = client.put(path, headers=chat_origin).raise_for_status()
+                    assert stopped.json()["cancellation_requested"]
+                    break
+            else:
+                raise AssertionError("The follow-up did not stream a delta")
+            for line in frames:
+                if line == "event: terminal":
+                    terminal = json.loads(next(frames).removeprefix("data: "))
+                    assert terminal["status"] == "cancelled"
+                    break
+            else:
+                raise AssertionError("The stopped run did not emit a terminal event")
+        partial = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        assert partial["items"][-1]["run"]["status"] == "cancelled"
+        assert partial["items"][-1]["content"][0]["text"]
+        current = client.get(public_chat, headers=pat_headers).raise_for_status()
+        renamed = client.patch(
+            public_chat,
+            headers=pat_headers | {"If-Match": current.headers["etag"]},
+            json={"title": "Saved integration chat"},
+        )
+        assert renamed.status_code == 200
+        assert (
+            client.delete(f"{chat_url}/{chat_id}", headers=chat_origin).status_code
+            == 204
+        )
+        assert client.get(public_chat, headers=pat_headers).status_code == 404
+        legacy = client.post(gateway + "/api/v1/chat", headers=pat_headers, json={})
+        assert legacy.status_code == 404
+
         assert client.delete(api, headers=pat_headers).status_code == 401
         execute_fixture_sql(
             f"UPDATE users SET role='admin' WHERE keycloak_subject='{UUID(subject)}'"
@@ -241,12 +323,9 @@ def verify(expire: str) -> None:
 
         advance("access_expires_at")
         with ThreadPoolExecutor(max_workers=3) as executor:
-            responses = list(
-                executor.map(client.get, [ui + "/dashboard/settings"] * 3)
-            )
+            responses = list(executor.map(client.get, [ui + "/dashboard/settings"] * 3))
             assert all(
-                r.status_code == 200 and 'value="Updated"' in r.text
-                for r in responses
+                r.status_code == 200 and 'value="Updated"' in r.text for r in responses
             )
         sessions = users + "/" + subject + "/sessions"
         assert client.get(sessions, headers=authorization).raise_for_status().json()

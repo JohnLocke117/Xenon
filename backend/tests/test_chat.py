@@ -1,19 +1,17 @@
-"""Verify the chat transport and mock provider without external services."""
+"""Verify provider independence and the chat API's authentication boundary."""
 
 import asyncio
-import json
 import os
 import unittest
-from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from src.config.llm import LLMSettings
-from src.llm.fixtures import FIXTURES
+from src.db.resource_id import format_resource_id, new_resource_id, parse_resource_id
 from src.llm.mock import MockProvider
 from src.llm.provider import ChatRequest, Delta, Done, Message
-from src.llm.service import select_provider
+from src.llm.service import load_provider, snapshot_provider
 
 with patch.dict(
     os.environ,
@@ -25,91 +23,32 @@ with patch.dict(
     },
 ):
     from main import app
-    from src.api.public.routers.chat import authenticate_chat, event_lines
-    from src.config.settings import get_settings
-
-BODY = {"messages": [{"role": "user", "content": "Hello"}]}
 
 
 class ChatRouteTests(unittest.TestCase):
-    """Exercise the real API route with an isolated authentication override."""
+    """Exercise authentication and typed IDs without a database."""
 
-    def setUp(self) -> None:
-        """Install cleanup for temporary overrides."""
-        self.client = TestClient(app)
-        self.addCleanup(self.client.close)
-        self.addCleanup(app.dependency_overrides.clear)
+    def test_auth_and_legacy_removal(self) -> None:
+        """Require a bearer credential and remove the snapshot endpoint."""
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        self.assertEqual(client.get("/api/v1/chats").status_code, 401)
+        self.assertEqual(client.post("/api/v1/chat", json={}).status_code, 404)
 
-    def configure(self, scenario: str = "success", provider: str = "mock") -> None:
-        """Inject a fast mock configuration without changing global settings."""
-        settings = LLMSettings.model_validate(
-            {
-                "llm_provider": provider,
-                "mock_llm_scenario": scenario,
-                "mock_llm_fixture": "mixed",
-                "mock_llm_ttft_ms": 0,
-                "mock_llm_chunk_delay_ms": 0,
-                "mock_llm_chunk_size": 2,
-            }
-        )
-        app.dependency_overrides[authenticate_chat] = lambda: None
-        app.dependency_overrides[get_settings] = lambda: replace(get_settings(), llm=settings)
-
-    def test_auth_and_disabled_provider(self) -> None:
-        """Require authentication and explicit provider selection."""
-        self.assertEqual(self.client.post("/api/v1/chat", json=BODY).status_code, 401)
-        self.configure(provider="disabled")
-        response = self.client.post("/api/v1/chat", json=BODY)
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["code"], "provider_unavailable")
-
-    def test_stream_and_json_agree(self) -> None:
-        """Rebuild the complete Markdown and Unicode text across tiny chunks."""
-        self.configure()
-        response = self.client.post("/api/v1/chat", json={**BODY, "stream": True})
-        self.assertEqual(response.headers["Content-Type"], "application/x-ndjson")
-        events = [json.loads(line) for line in response.iter_lines()]
-        self.assertEqual(events[0]["type"], "start")
-        self.assertEqual(events[-1]["type"], "done")
-        self.assertTrue(all(event["type"] == "delta" for event in events[1:-1]))
-        text = "".join(event["text"] for event in events[1:-1])
-        self.assertEqual(text, FIXTURES["mixed"])
-        complete = self.client.post("/api/v1/chat", json=BODY).json()
-        self.assertEqual(complete["text"], text)
-        self.assertEqual(complete["model"], events[0]["model"])
-        self.assertNotEqual(complete["request_id"], events[0]["request_id"])
-        self.assertEqual(events[-1]["usage"], complete["completion"]["usage"])
-        self.assertTrue(events[-1]["usage"]["simulated"])
-        self.assertEqual(events[-1]["usage"]["cost_usd"], 0)
-        self.assertLessEqual(events[-1]["first_chunk_ms"], events[-1]["elapsed_ms"])
-
-    def test_scenarios(self) -> None:
-        """Return HTTP problems before streaming and terminal events afterward."""
-        for scenario, status in [("error_before", 502), ("rate_limit", 429)]:
-            with self.subTest(scenario=scenario):
-                self.configure(scenario)
-                response = self.client.post("/api/v1/chat", json={**BODY, "stream": True})
-                self.assertEqual(response.status_code, status)
-                self.assertIn("application/problem+json", response.headers["Content-Type"])
-        for scenario, terminal, detail in [
-            ("empty", "done", "stop"),
-            ("truncated", "done", "length"),
-            ("timeout", "error", "timeout"),
-            ("error_midstream", "error", "provider_error"),
-        ]:
-            with self.subTest(scenario=scenario):
-                self.configure(scenario)
-                response = self.client.post("/api/v1/chat", json={**BODY, "stream": True})
-                events = [json.loads(line) for line in response.iter_lines()]
-                self.assertEqual(events[-1]["type"], terminal)
-                if terminal == "error":
-                    self.assertEqual(events[-1]["problem"]["code"], detail)
-                else:
-                    self.assertEqual(events[-1]["finish_reason"], detail)
-                if scenario == "empty":
-                    self.assertEqual(len(events), 2)
-                if scenario == "error_midstream":
-                    self.assertEqual(events[1]["type"], "delta")
+    def test_resource_id_round_trip(self) -> None:
+        """Reject UUID versions, wrong types, and noncanonical encodings."""
+        value = new_resource_id()
+        public = format_resource_id("chat", value)
+        self.assertEqual(parse_resource_id("chat", public), value)
+        for invalid in (
+            public.upper(),
+            "chat_" + str(value),
+            public.replace("chat_", "msg_"),
+            "chat_00000000000040008000000000000000",
+            "chat_not_an_id",
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                parse_resource_id("chat", invalid)
 
 
 class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
@@ -118,7 +57,8 @@ class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
     def test_provider_environment(self) -> None:
         """Read the provider choice from the process environment."""
         with patch.dict(os.environ, {"LLM_PROVIDER": "mock"}, clear=True):
-            self.assertIsInstance(select_provider(LLMSettings()), MockProvider)
+            config = snapshot_provider(LLMSettings())
+        self.assertIsInstance(load_provider(config.provider, config.settings), MockProvider)
 
     async def test_concurrent_generation_and_configured_delays(self) -> None:
         """Keep random jitter and stream state local to each request."""
@@ -132,7 +72,8 @@ class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
             mock_llm_jitter_ms=3,
             mock_llm_seed=42,
         )
-        provider = select_provider(settings)
+        config = snapshot_provider(settings)
+        provider = load_provider(config.provider, config.settings)
         body = ChatRequest(messages=[Message(role="user", content="hi")])
 
         async def generate() -> list[str]:
@@ -167,10 +108,8 @@ class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Future()
 
         events = provider.generate(body)
-        stream = event_lines(events)
-        await anext(stream)
         with patch("src.llm.mock.asyncio.sleep", side_effect=wait_forever):
-            task = asyncio.create_task(anext(stream))
+            task = asyncio.create_task(anext(events))
             await entered.wait()
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):

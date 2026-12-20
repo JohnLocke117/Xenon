@@ -6,6 +6,7 @@ extend AppException. Each exception carries HTTP semantics and can be
 converted to an RFC 9457 ProblemDetail via to_problem().
 """
 
+from http import HTTPStatus
 from typing import Any
 
 from .problem_detail import ProblemDetail
@@ -72,4 +73,9 @@ class AppException(Exception):
             "instance": instance,
         }
 
-        return ProblemDetail(**base, **self.extensions)
+        try:
+            base["code"] = HTTPStatus(self.status_code).name.lower()
+        except ValueError:
+            base["code"] = f"http_{self.status_code}"
+        base.update(self.extensions)
+        return ProblemDetail(**base)

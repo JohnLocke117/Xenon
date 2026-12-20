@@ -156,7 +156,10 @@ class PersonalAccessTokenTests(unittest.TestCase):
         """Check owner isolation and current role through the PAT authentication path."""
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)
-        Base.metadata.create_all(engine)
+        Base.metadata.create_all(
+            engine,
+            tables=[Base.metadata.tables[name] for name in ("users", "personal_access_tokens")],
+        )
         with Session(engine) as db:
             db.execute(text("CREATE TABLE account_deletion (user_id TEXT PRIMARY KEY)"))
             owner = User(

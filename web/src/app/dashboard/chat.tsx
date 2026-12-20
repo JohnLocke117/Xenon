@@ -1,201 +1,208 @@
 "use client";
 
-import { createCodePlugin } from "@streamdown/code";
-import { createMathPlugin } from "@streamdown/math";
-import { ArrowUp } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Streamdown } from "streamdown";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+    chatFetch,
+    ChatHttpError,
+    readChat,
+    readChatList,
+    type SavedChat,
+} from "@/lib/chat-client";
+import { Conversation } from "./conversation";
 
-const markdownPlugins = {
-    code: createCodePlugin({ themes: ["github-dark", "github-dark"] }),
-    math: createMathPlugin({ singleDollarTextMath: true }),
-};
-const unsupportedMarkdownElements = ["img"];
-
-type Message = { role: "user" | "assistant"; content: string };
-type StreamEvent =
-    | { type: "start" }
-    | { type: "delta"; text: string }
-    | { type: "done"; finish_reason: "stop" | "length" }
-    | { type: "error"; problem: { detail: string } };
-
-async function* readEvents(body: NonNullable<Response["body"]>) {
-    let pending = "";
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            pending += decoder.decode(value, { stream: true });
-            const lines = pending.split("\n");
-            pending = lines.pop() ?? "";
-            for (const line of lines) {
-                if (line) yield JSON.parse(line) as StreamEvent;
-            }
-        }
-    } finally {
-        await reader.cancel().catch(() => undefined);
-        reader.releaseLock();
-    }
+async function fetchList(
+    archived: boolean,
+    signal: AbortSignal,
+    next?: string
+) {
+    const query = new URLSearchParams({
+        archive: archived ? "archived" : "active",
+    });
+    if (next) query.set("cursor", next);
+    const response = await chatFetch("?" + query, { signal });
+    return readChatList(await response.json());
 }
 
-export function Chat() {
+export function Chat({ initialChatId }: { initialChatId: string | null }) {
     const router = useRouter();
-    const [messages, setMessages] = useState<Message[]>([]);
-    const [draft, setDraft] = useState("");
-    const [busy, setBusy] = useState(false);
+    const [selected, setSelected] = useState(initialChatId);
+    const [chats, setChats] = useState<SavedChat[]>([]);
+    const [archived, setArchived] = useState(false);
+    const [cursor, setCursor] = useState<string | null>(null);
     const [notice, setNotice] = useState("");
-    const active = useRef<AbortController | null>(null);
+    const [creating, setCreating] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const listing = useRef<AbortController | null>(null);
 
-    useEffect(() => () => active.current?.abort(), []);
+    const reportError = useCallback(
+        (error: unknown) => {
+            if (error instanceof ChatHttpError && error.status === 401)
+                router.replace("/login?expired=1");
+            return error instanceof Error
+                ? error.message
+                : "Chat is unavailable.";
+        },
+        [router]
+    );
 
-    async function send(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        const content = draft.trim();
-        if (!content || active.current) return;
+    const refresh = useCallback(
+        async (next?: string) => {
+            listing.current?.abort();
+            const request = new AbortController();
+            listing.current = request;
+            try {
+                const page = await fetchList(archived, request.signal, next);
+                if (request.signal.aborted) return;
+                setChats((items) =>
+                    next
+                        ? [
+                              ...items,
+                              ...page.items.filter(
+                                  (item) =>
+                                      !items.some((old) => old.id === item.id)
+                              ),
+                          ]
+                        : page.items
+                );
+                setCursor(page.next_cursor);
+            } catch (error: unknown) {
+                if (!request.signal.aborted) setNotice(reportError(error));
+            } finally {
+                if (!request.signal.aborted) setLoading(false);
+            }
+        },
+        [archived, reportError]
+    );
 
-        const transcript: Message[] = [...messages, { role: "user", content }];
-        const controller = new AbortController();
-        active.current = controller;
-        setBusy(true);
-        setDraft("");
+    useEffect(() => {
+        const request = new AbortController();
+        listing.current = request;
+        void fetchList(archived, request.signal)
+            .then((page) => {
+                if (request.signal.aborted) return;
+                setChats(page.items);
+                setCursor(page.next_cursor);
+            })
+            .catch((error: unknown) => {
+                if (!request.signal.aborted) setNotice(reportError(error));
+            });
+        return () => listing.current?.abort();
+    }, [archived, reportError]);
+
+    function select(id: string | null) {
+        setSelected(id);
         setNotice("");
-        setMessages(transcript);
-        let reply = "";
+        const url = new URL(window.location.href);
+        if (id) url.searchParams.set("chat", id);
+        else url.searchParams.delete("chat");
+        window.history.replaceState(null, "", url);
+    }
 
+    async function create() {
+        setNotice("");
+        setCreating(true);
         try {
-            const response = await fetch("/api/chat", {
+            const response = await chatFetch("", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    messages: transcript.slice(-40),
-                    stream: true,
-                }),
-                signal: controller.signal,
+                body: "{}",
             });
-            if (response.status === 401) {
-                router.replace("/login?expired=1");
-                return;
-            }
-            if (!response.ok) {
-                const problem = await response.json().catch(() => null);
-                throw new Error(problem?.detail ?? "Chat is unavailable.");
-            }
-            if (!response.body)
-                throw new Error("No response stream was received.");
-            for await (const update of readEvents(response.body)) {
-                if (update.type === "delta") {
-                    reply += update.text;
-                    setMessages([
-                        ...transcript,
-                        { role: "assistant", content: reply },
-                    ]);
-                } else if (update.type === "done") {
-                    if (!reply)
-                        setNotice("The model returned an empty response.");
-                    else if (update.finish_reason === "length")
-                        setNotice("The response was truncated.");
-                    return;
-                } else if (update.type === "error") {
-                    throw new Error(update.problem.detail);
-                }
-            }
-            throw new Error("The response ended early.");
+            const chat = readChat(await response.json());
+            select(chat.id);
+            if (archived) setArchived(false);
+            else void refresh();
         } catch (error: unknown) {
-            if (controller.signal.aborted) setNotice("Response stopped.");
-            else
-                setNotice(
-                    error instanceof Error
-                        ? error.message
-                        : "Chat is unavailable."
-                );
+            setNotice(reportError(error));
         } finally {
-            active.current = null;
-            setBusy(false);
+            setCreating(false);
         }
     }
 
     return (
-        <div className="mt-10 text-left">
-            {messages.length > 0 && (
-                <ol aria-label="Chat messages" className="mb-5 space-y-3">
-                    {messages.map((message, index) => (
-                        <li
-                            key={index}
-                            className="rounded-xl border bg-card p-4 text-sm"
-                        >
-                            <p className="mb-1 font-medium">
-                                {message.role === "user" ? "You" : "Assistant"}
-                            </p>
-                            {message.role === "assistant" ? (
-                                <Streamdown
-                                    className="min-w-0 wrap-anywhere overflow-x-auto"
-                                    plugins={markdownPlugins}
-                                    isAnimating={
-                                        busy && index === messages.length - 1
-                                    }
-                                    skipHtml
-                                    disallowedElements={
-                                        unsupportedMarkdownElements
-                                    }
-                                >
-                                    {message.content}
-                                </Streamdown>
-                            ) : (
-                                <p className="whitespace-pre-wrap wrap-anywhere">
-                                    {message.content}
-                                </p>
-                            )}
-                        </li>
-                    ))}
-                </ol>
-            )}
-            <form
-                onSubmit={send}
-                className="rounded-xl border bg-card p-3 shadow-xl shadow-black/10"
+        <div className="grid min-w-0 gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
+            <aside
+                aria-label="Saved conversations"
+                className="space-y-3 lg:border-r lg:pr-4"
             >
-                <label htmlFor="chat-composer" className="sr-only">
-                    Message Xenon
+                <Button
+                    className="w-full justify-start"
+                    size="sm"
+                    disabled={creating}
+                    onClick={() => void create()}
+                >
+                    <Plus size={16} aria-hidden="true" /> New chat
+                </Button>
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <input
+                        type="checkbox"
+                        checked={archived}
+                        onChange={(event) => {
+                            setArchived(event.target.checked);
+                            setChats([]);
+                            setCursor(null);
+                        }}
+                    />
+                    Archived chats
                 </label>
-                <textarea
-                    id="chat-composer"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    maxLength={16_000}
-                    placeholder="Ask Xenon anything..."
-                    className="min-h-24 w-full resize-y rounded bg-transparent p-2 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                />
-                <div className="flex items-center justify-between gap-2 border-t pt-3">
-                    <span
-                        role="status"
-                        className="px-2 text-xs text-muted-foreground"
+                {notice && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {notice}
+                    </p>
+                )}
+                {chats.length > 0 && (
+                    <ul className="max-h-48 space-y-1 overflow-y-auto lg:max-h-[70vh]">
+                        {chats.map((item) => (
+                            <li key={item.id}>
+                                <Button
+                                    className="w-full justify-start"
+                                    size="sm"
+                                    variant={
+                                        item.id === selected
+                                            ? "outline"
+                                            : "ghost"
+                                    }
+                                    aria-current={
+                                        item.id === selected
+                                            ? "true"
+                                            : undefined
+                                    }
+                                    onClick={() => select(item.id)}
+                                >
+                                    <span className="truncate">
+                                        {item.title}
+                                    </span>
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {cursor && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={loading}
+                        onClick={() => {
+                            setLoading(true);
+                            void refresh(cursor);
+                        }}
                     >
-                        {notice || (busy ? "Generating response…" : "")}
-                    </span>
-                    {busy ? (
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => active.current?.abort()}
-                        >
-                            Stop
-                        </Button>
-                    ) : (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            disabled={!draft.trim()}
-                            aria-label="Send message"
-                        >
-                            <ArrowUp size={16} aria-hidden="true" />
-                        </Button>
-                    )}
-                </div>
-            </form>
+                        More chats
+                    </Button>
+                )}
+            </aside>
+            <Conversation
+                key={selected ?? "none"}
+                chatId={selected}
+                onChanged={() => void refresh()}
+                onDeleted={() => {
+                    select(null);
+                    void refresh();
+                }}
+                reportError={reportError}
+            />
         </div>
     );
 }

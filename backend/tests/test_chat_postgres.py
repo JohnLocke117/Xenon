@@ -1,0 +1,433 @@
+"""Exercise durable chats through PostgreSQL and the authenticated API."""
+
+import asyncio
+import json
+import os
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
+from uuid import uuid4
+
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, delete, func, select, update
+from sqlalchemy.exc import IntegrityError
+
+from alembic import command
+from src.config.llm import LLMSettings
+
+with patch.dict(
+    os.environ,
+    {
+        "DB_PASSWORD": "fixture",
+        "BFF_SERVICE_TOKEN": "b" * 40,
+        "KEYCLOAK_MANAGEMENT_CLIENT_SECRET": "k" * 40,
+        "LLM_PROVIDER": "disabled",
+    },
+):
+    from main import app
+    from src.api.models.chat_model import RunCreate
+    from src.config.settings import Settings, get_settings
+    from src.db.models import Chat, GenerationRun, Message, Resource, User
+    from src.db.resource_id import new_resource_id, parse_resource_id
+    from src.db.session import SessionLocal, engine
+    from src.llm.fixtures import FIXTURES
+    from src.services.chat_runs import admit_turn, recover_expired_runs
+    from src.services.generation import stream_run
+    from src.services.pat_service import create_pat
+
+
+TEST_DSN = os.getenv("XENON_CHAT_TEST_DSN")
+ROOT = Path(__file__).resolve().parents[1]
+CHATS = "/api/v1/chats"
+
+
+def turn(text: str = "Hello", leaf: str | None = None) -> dict:
+    """Build a valid new-turn request."""
+    return {"expected_leaf_id": leaf, "content": [{"type": "text", "text": text}]}
+
+
+def events(response) -> list:
+    """Read tagged SSE events from a completed test response."""
+    result = []
+    for frame in response.text.strip().split("\n\n"):
+        if frame.startswith("event: "):
+            event, data = frame.split("\ndata: ", 1)
+            result.append((event.removeprefix("event: "), json.loads(data)))
+    return result
+
+
+@unittest.skipUnless(TEST_DSN, "Set XENON_CHAT_TEST_DSN to an isolated PostgreSQL database")
+class ChatPostgresTests(unittest.TestCase):
+    """Verify the real transaction, relationship, and generation boundaries."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Upgrade the disposable database through the existing migration head."""
+        db = create_engine(TEST_DSN)
+        cls.addClassCleanup(db.dispose)
+        with patch.object(
+            Settings, "database_url", new_callable=PropertyMock, return_value=TEST_DSN
+        ):
+            config = Config(str(ROOT / "alembic.ini"))
+            config.set_main_option("script_location", str(ROOT / "alembic"))
+            command.upgrade(config, "head")
+        SessionLocal.configure(bind=db)
+        cls.addClassCleanup(SessionLocal.configure, bind=engine)
+
+    def setUp(self) -> None:
+        """Provision real PAT identities in separate ownership scopes."""
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.addCleanup(app.dependency_overrides.clear)
+        with SessionLocal.begin() as db:
+            self.owner, self.subject, self.headers = self.user(db, "owner")
+            self.other, _, self.other_headers = self.user(db, "other")
+        self.addCleanup(self.delete_users)
+        self.configure()
+
+    def user(self, db, name: str) -> tuple[str, str, dict[str, str]]:
+        """Create a disposable local user and PAT."""
+        subject = str(uuid4())
+        user = User(name=name, email=f"{subject}@example.invalid", keycloak_subject=subject)
+        db.add(user)
+        db.flush()
+        _, token = create_pat(db, user.user_id, "tests", datetime.now(UTC) + timedelta(days=1))
+        return user.user_id, subject, {"Authorization": "Bearer " + token}
+
+    def delete_users(self) -> None:
+        """Remove only test identities and their owned records."""
+        with SessionLocal.begin() as db:
+            db.execute(delete(User).where(User.user_id.in_([self.owner, self.other])))
+
+    def configure(self, **overrides) -> None:
+        """Provide deterministic provider settings for one case."""
+        configuration = {
+            "llm_provider": "mock",
+            "mock_llm_fixture": "mixed",
+            "mock_llm_ttft_ms": 0,
+            "mock_llm_chunk_delay_ms": 0,
+            "mock_llm_chunk_size": 7,
+            "llm_checkpoint_seconds": 0.02,
+        } | overrides
+        llm = LLMSettings.model_validate(configuration)
+        app.dependency_overrides[get_settings] = lambda: replace(get_settings(), llm=llm)
+
+    def chat(self, title: str = "A new chat") -> str:
+        """Create a chat using the fixture owner."""
+        response = self.client.post(CHATS, headers=self.headers, json={"title": title})
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.headers["ETag"], '"1"')
+        return response.json()["id"]
+
+    def send(self, chat_id: str, key: str, body: dict | None = None):
+        """Submit a turn with the given idempotency key."""
+        return self.client.post(
+            f"{CHATS}/{chat_id}/runs",
+            headers=self.headers | {"Idempotency-Key": key},
+            json=body if body is not None else turn(),
+        )
+
+    def history(self, chat_id: str, **params) -> dict:
+        """Read the saved conversation path."""
+        return (
+            self.client.get(f"{CHATS}/{chat_id}/messages", headers=self.headers, params=params)
+            .raise_for_status()
+            .json()
+        )
+
+    def test_metadata_auth_and_hard_delete(self) -> None:
+        """Use both auth flows and verify archive, revisions, and physical erasure."""
+        first, second = self.chat("First"), self.chat("Second")
+        page = self.client.get(CHATS, headers=self.headers, params={"limit": 1}).json()
+        self.assertEqual([item["id"] for item in page["items"]], [second])
+        next_page = self.client.get(
+            CHATS, headers=self.headers, params={"cursor": page["next_cursor"]}
+        )
+        self.assertEqual([item["id"] for item in next_page.json()["items"]], [first])
+        path = f"{CHATS}/{first}"
+        self.assertEqual(self.client.get(path, headers=self.other_headers).status_code, 404)
+        self.assertEqual(self.client.delete(path, headers=self.other_headers).status_code, 404)
+        with patch(
+            "src.api.public.deps.validate_access_token",
+            return_value=SimpleNamespace(subject=self.subject),
+        ):
+            self.assertEqual(
+                self.client.get(path, headers={"Authorization": "Bearer identity"}).status_code,
+                200,
+            )
+        stale = self.client.patch(
+            path, headers=self.headers | {"If-Match": '"0"'}, json={"title": "No"}
+        )
+        self.assertEqual(stale.status_code, 412)
+        renamed = self.client.patch(
+            path,
+            headers=self.headers | {"If-Match": '"1"'},
+            json={"title": "Renamed", "archived": True},
+        )
+        self.assertEqual(renamed.json()["title"], "Renamed")
+        self.assertEqual(self.send(first, "archived").json()["code"], "chat_archived")
+        archived = self.client.get(
+            CHATS, headers=self.headers, params={"archive": "archived"}
+        ).json()
+        self.assertEqual([item["id"] for item in archived["items"]], [first])
+        self.client.patch(
+            path,
+            headers=self.headers | {"If-Match": renamed.headers["ETag"]},
+            json={"archived": False},
+        ).raise_for_status()
+        self.assertEqual(events(self.send(first, "run"))[-1][1]["status"], "completed")
+        with SessionLocal.begin() as db:
+            db.add(
+                Message(
+                    id=new_resource_id(),
+                    chat_id=parse_resource_id("chat", first),
+                    role="user",
+                    content=[],
+                    parent_message_id=None,
+                )
+            )
+        self.assertEqual(self.client.delete(path, headers=self.headers).status_code, 204)
+        self.assertEqual(self.client.get(path, headers=self.headers).status_code, 404)
+        with SessionLocal() as db:
+            target = parse_resource_id("chat", first)
+            self.assertIsNone(db.get(Resource, target))
+            self.assertIsNone(db.get(Chat, target))
+            for model in (Message, GenerationRun):
+                self.assertEqual(db.scalar(select(func.count()).where(model.chat_id == target)), 0)
+        self.assertEqual(
+            self.client.get(f"{CHATS}/{second}", headers=self.headers).status_code, 200
+        )
+
+    def test_stream_replay_context_and_history_cursor(self) -> None:
+        """Keep the committed model result and reuse it after a lost response."""
+        chat_id = self.chat()
+        response = self.send(chat_id, "one")
+        self.assertIn("text/event-stream", response.headers["Content-Type"])
+        stream = events(response)
+        accepted, terminal = stream[0][1], stream[-1][1]
+        self.assertEqual(stream[0][0], "accepted")
+        self.assertEqual(stream[-1][0], "terminal")
+        self.assertEqual(terminal["status"], "completed")
+        self.assertTrue(terminal["simulated_usage"])
+        self.assertEqual(
+            "".join(item["text"] for name, item in stream if name == "delta"), FIXTURES["mixed"]
+        )
+        replay = self.send(chat_id, "one")
+        self.assertEqual(replay.json(), terminal)
+        self.assertEqual(
+            self.send(chat_id, "one", turn("Changed")).json()["code"], "idempotency_conflict"
+        )
+        self.assertEqual(self.send(chat_id, "stale").json()["code"], "stale_leaf")
+        first_page = self.history(chat_id, limit=1)
+        leaf = first_page["leaf_id"]
+        self.assertEqual(first_page["items"][0]["content"][0]["text"], FIXTURES["mixed"])
+        next_stream = events(self.send(chat_id, "two", turn("Follow up", leaf)))
+        second = next_stream[0][1]
+        first_user = self.history(chat_id, cursor=first_page["next_cursor"], limit=1)
+        self.assertEqual(first_user["leaf_id"], leaf)
+        self.assertEqual(first_user["items"][0]["id"], accepted["input_message_id"])
+        with SessionLocal() as db:
+            row = db.get_one(GenerationRun, parse_resource_id("run", second["id"]))
+            self.assertEqual(
+                row.context_message_ids,
+                [accepted["input_message_id"], leaf, second["input_message_id"]],
+            )
+            self.assertNotIn("llm_generation_timeout_seconds", row.effective_config)
+        self.assertEqual(
+            self.client.get(
+                f"{CHATS}/{chat_id}/runs/{second['id']}", headers=self.other_headers
+            ).status_code,
+            404,
+        )
+
+    def test_provider_scenarios_and_partial_output(self) -> None:
+        """Persist completed empty or truncated results and all accepted failures."""
+        for scenario, status, reason in [
+            ("error_before", "failed", "provider_error"),
+            ("rate_limit", "failed", "rate_limit"),
+            ("empty", "completed", "stop"),
+            ("truncated", "completed", "length"),
+            ("timeout", "failed", "timeout"),
+            ("error_midstream", "failed", "provider_error"),
+        ]:
+            with self.subTest(scenario=scenario):
+                self.configure(mock_llm_scenario=scenario)
+                chat_id = self.chat(scenario)
+                stream = events(self.send(chat_id, scenario))
+                self.assertEqual(stream[0][0], "accepted")
+                result = stream[-1][1]
+                self.assertEqual(result["status"], status)
+                self.assertEqual(
+                    result["finish_reason"] if status == "completed" else result["problem"]["code"],
+                    reason,
+                )
+                saved = self.history(chat_id)["items"][-1]
+                self.assertEqual(saved["run"], result)
+                if scenario == "error_midstream":
+                    self.assertTrue(saved["content"][0]["text"])
+                    next_result = events(self.send(chat_id, "next", turn("Again", saved["id"])))[0][
+                        1
+                    ]
+                    with SessionLocal() as db:
+                        run = db.get_one(GenerationRun, parse_resource_id("run", next_result["id"]))
+                        self.assertNotIn(saved["id"], run.context_message_ids)
+                if scenario == "empty":
+                    self.assertEqual(saved["content"], [])
+        self.configure(llm_provider="disabled")
+        disabled = self.chat()
+        response = self.send(disabled, "disabled")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["code"], "provider_unavailable")
+        self.assertEqual(self.history(disabled)["items"], [])
+
+    def test_busy_cancellation_and_recovery(self) -> None:
+        """Serialize simultaneous attempts and release interrupted runs."""
+        chat_id = self.chat()
+        self.configure(mock_llm_ttft_ms=600, mock_llm_chunk_delay_ms=20)
+        path = f"{CHATS}/{chat_id}"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            ongoing = executor.submit(self.send, chat_id, "ongoing")
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                history = self.history(chat_id)
+                if history["items"]:
+                    current = history["items"][-1]["run"]
+                    break
+                time.sleep(0.01)
+            else:
+                self.fail("The first turn was never committed")
+            self.assertEqual(self.send(chat_id, "overlap").json()["code"], "generation_active")
+            self.assertEqual(self.client.delete(path, headers=self.headers).status_code, 409)
+            cancel = path + "/runs/" + current["id"] + "/cancellation"
+            response = self.client.put(cancel, headers=self.headers)
+            self.assertTrue(response.json()["cancellation_requested"])
+            terminal = events(ongoing.result(timeout=5))[-1][1]
+            self.assertEqual(terminal["status"], "cancelled")
+            self.assertEqual(self.client.put(cancel, headers=self.headers).json(), terminal)
+        with SessionLocal.begin() as db:
+            run = db.get_one(GenerationRun, parse_resource_id("run", terminal["id"]))
+            run.status = "running"
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            db.get_one(Message, run.output_message_id).content = [
+                {"type": "markdown", "text": "Saved"}
+            ]
+        recover_expired_runs()
+        saved = self.history(chat_id)["items"][-1]
+        self.assertEqual(saved["run"]["status"], "interrupted")
+        self.assertEqual(saved["content"][0]["text"], "Saved")
+        self.configure(mock_llm_fixture="short")
+        self.assertEqual(
+            events(self.send(chat_id, "after", turn("Continue", saved["id"])))[-1][1]["status"],
+            "completed",
+        )
+
+    def test_disconnect_and_same_chat_constraints(self) -> None:
+        """Finalize a disconnected stream and reject cross-chat message relationships."""
+        first, second = self.chat(), self.chat()
+        configuration = LLMSettings(llm_provider="mock", mock_llm_ttft_ms=0)
+        with SessionLocal.begin() as db:
+            accepted, _ = admit_turn(
+                db,
+                self.owner,
+                parse_resource_id("chat", first),
+                RunCreate.model_validate(turn()),
+                "disconnect",
+                configuration,
+            )
+
+        async def disconnect() -> None:
+            """Read one delta, then close the response transport."""
+            stream = stream_run(accepted, configuration)
+            self.assertTrue((await anext(stream)).startswith("event: accepted"))
+            self.assertTrue((await anext(stream)).startswith("event: delta"))
+            await stream.aclose()
+
+        asyncio.run(disconnect())
+        saved = self.history(first)["items"][-1]
+        self.assertEqual(saved["run"]["status"], "cancelled")
+        self.assertTrue(saved["content"][0]["text"])
+        with self.assertRaises(IntegrityError), SessionLocal.begin() as db:
+            db.add(
+                Message(
+                    id=new_resource_id(),
+                    chat_id=parse_resource_id("chat", second),
+                    role="user",
+                    content=[],
+                    parent_message_id=parse_resource_id("msg", saved["id"]),
+                )
+            )
+        with self.assertRaises(IntegrityError), SessionLocal.begin() as db:
+            db.execute(
+                update(Chat)
+                .where(Chat.id == parse_resource_id("chat", second))
+                .values(leaf_id=parse_resource_id("msg", saved["id"]))
+            )
+        self.delete_users()
+        with SessionLocal() as db:
+            self.assertIsNone(db.get(Chat, parse_resource_id("chat", first)))
+            self.assertIsNone(db.get(GenerationRun, parse_resource_id("run", accepted.id)))
+
+    def test_validates_storage_input_and_preconditions(self) -> None:
+        """Reject inputs PostgreSQL cannot store and require write preconditions."""
+        invalid = self.client.post(CHATS, headers=self.headers, json={"title": "Null\0 byte"})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(invalid.headers["cache-control"], "no-store")
+        self.assertEqual(invalid.json()["code"], "validation_error")
+        chat_id = self.chat()
+        run = self.send(chat_id, "invalid-text", turn("Null\0 byte"))
+        self.assertEqual(run.status_code, 422)
+        surrogate = self.client.post(
+            f"{CHATS}/{chat_id}/runs",
+            headers=self.headers
+            | {"Idempotency-Key": "invalid-unicode", "Content-Type": "application/json"},
+            content=b'{"expected_leaf_id":null,"content":[{"type":"text","text":"\\ud800"}]}',
+        )
+        self.assertEqual(surrogate.status_code, 422)
+        self.assertEqual(self.history(chat_id)["items"], [])
+        missing = self.client.patch(
+            f"{CHATS}/{chat_id}", headers=self.headers, json={"title": "Changed"}
+        )
+        self.assertEqual(missing.status_code, 428)
+        self.assertEqual(missing.json()["code"], "precondition_required")
+
+    def test_execution_uses_saved_provider_and_deadline_leaves_partial_output(self) -> None:
+        """Use the admitted configuration and leave socket sends outside the model timeout."""
+        chat_id = self.chat()
+        config = LLMSettings(
+            llm_provider="mock",
+            mock_llm_fixture="short",
+            mock_llm_ttft_ms=0,
+            mock_llm_chunk_delay_ms=1000,
+        )
+        with SessionLocal.begin() as db:
+            accepted, _ = admit_turn(
+                db,
+                self.owner,
+                parse_resource_id("chat", chat_id),
+                RunCreate.model_validate(turn()),
+                "saved-config",
+                config,
+            )
+
+        async def slow_consumer() -> None:
+            """Keep consuming after a stalled downstream write exceeds the deadline."""
+            runtime = LLMSettings(llm_provider="disabled", llm_generation_timeout_seconds=0.4)
+            stream = stream_run(accepted, runtime)
+            self.assertTrue((await anext(stream)).startswith("event: accepted"))
+            self.assertTrue((await anext(stream)).startswith("event: delta"))
+            await asyncio.sleep(0.41)
+            terminal = await anext(stream)
+            self.assertTrue(terminal.startswith("event: terminal"))
+            await stream.aclose()
+
+        asyncio.run(slow_consumer())
+        output = self.history(chat_id)["items"][-1]
+        self.assertTrue(output["content"][0]["text"])
+        self.assertEqual(output["run"]["status"], "failed")
+        self.assertEqual(output["run"]["problem"]["code"], "timeout")

@@ -20,7 +20,8 @@ async function request(
     path: string,
     method: string,
     body?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    forwardedHeaders?: Record<string, string>
 ) {
     const web = config().web;
     return fetch(web.backend_url + path, {
@@ -28,6 +29,7 @@ async function request(
         headers: {
             Authorization: "Bearer " + access,
             "Content-Type": "application/json",
+            ...forwardedHeaders,
             ...(path.startsWith("/auth/")
                 ? { "X-BFF-Service-Token": secret("BFF_SERVICE_TOKEN") }
                 : {}),
@@ -103,16 +105,32 @@ export async function loadPATPage() {
     return { ...result, now: Date.now() };
 }
 
-export async function chatRequest(body: string, signal: AbortSignal) {
+type ChatOperation = {
+    path: string;
+    method: string;
+    body?: string;
+    headers: Record<string, string>;
+    signal: AbortSignal;
+    stream: boolean;
+};
+
+export async function chatRequest(operation: ChatOperation) {
     const id = await sessionId();
     const session = id && (await resolveSession(id, "access"));
     if (!session) return new Response(null, { status: 401 });
+    const signal = operation.stream
+        ? operation.signal
+        : AbortSignal.any([
+              operation.signal,
+              AbortSignal.timeout(config().web.timeout_seconds * 1000),
+          ]);
     const response = await request(
         session.access,
-        "/api/v1/chat",
-        "POST",
-        body,
-        signal
+        "/api/v1/chats" + operation.path,
+        operation.method,
+        operation.body,
+        signal,
+        operation.headers
     );
     if (response.status === 401) await revoke(id);
     return response;

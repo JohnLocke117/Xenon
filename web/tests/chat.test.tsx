@@ -1,0 +1,522 @@
+// @vitest-environment jsdom
+
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { Chat } from "@/app/dashboard/chat";
+import {
+    readChatEvents,
+    type ChatRun,
+    type SavedChat,
+} from "@/lib/chat-client";
+
+const navigate = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigate }));
+vi.mock("streamdown", () => ({
+    Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
+}));
+
+afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, "", "/");
+});
+
+const id = "chat_01988150ab0070008000000000000001";
+const userId = "msg_01988150ab0070008000000000000002";
+const assistantId = "msg_01988150ab0070008000000000000003";
+const runId = "run_01988150ab0070008000000000000004";
+const saved: SavedChat = {
+    id,
+    title: "Planning",
+    leaf_id: null,
+    archived_at: null,
+    revision: 1,
+};
+const run: ChatRun = {
+    id: runId,
+    input_message_id: userId,
+    output_message_id: assistantId,
+    status: "running",
+    cancellation_requested: false,
+    finish_reason: null,
+    problem: null,
+};
+const message = (messageId: string, text: string, generation?: typeof run) => ({
+    id: messageId,
+    role: generation ? "assistant" : "user",
+    content: [{ type: generation ? "markdown" : "text", text }],
+    run: generation ?? null,
+});
+const page = (
+    items: ReturnType<typeof message>[] = [],
+    cursor: string | null = null
+) =>
+    Response.json({
+        leaf_id: items.at(-1)?.id ?? null,
+        items,
+        next_cursor: cursor,
+    });
+
+function stream() {
+    let controller: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(
+        new ReadableStream<Uint8Array>({
+            start(value) {
+                controller = value;
+            },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } }
+    );
+    return {
+        response,
+        send(type: string, data: unknown) {
+            controller.enqueue(
+                new TextEncoder().encode(
+                    "event: " +
+                        type +
+                        "\ndata: " +
+                        JSON.stringify(data) +
+                        "\n\n"
+                )
+            );
+        },
+        close() {
+            controller.close();
+        },
+    };
+}
+
+function installFetch(
+    endpoint: (
+        path: string,
+        options?: RequestInit
+    ) => Response | Promise<Response | undefined> | undefined,
+    chats = [saved]
+) {
+    const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+        const reply = await endpoint(path, options);
+        if (reply) return reply;
+        if (path.startsWith("/api/chats?"))
+            return Response.json({ items: chats, next_cursor: null });
+        if (path === "/api/chats/" + id) return Response.json(saved);
+        if (path === "/api/chats/" + id + "/messages") return page();
+        throw new Error("Unexpected request " + path);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    return fetcher;
+}
+
+function compose(text: string) {
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Xenon" }), {
+        target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+}
+
+test("creates a chat, streams a saved turn, stops it, and reopens the partial output", async () => {
+    const output = stream();
+    const cancelled: ChatRun = {
+        ...run,
+        status: "cancelled",
+        cancellation_requested: true,
+    };
+    let persisted: ReturnType<typeof message>[] = [];
+    const fetcher = installFetch((path, options) => {
+        if (path === "/api/chats" && options?.method === "POST")
+            return Response.json(saved);
+        if (path.endsWith("/messages")) return page(persisted);
+        if (path.endsWith("/runs")) return output.response;
+        if (path.endsWith("/cancellation"))
+            return Response.json({ ...run, cancellation_requested: true });
+    });
+    const app = render(<Chat initialChatId={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await screen.findByRole("heading", { name: saved.title });
+    expect(new URL(window.location.href).searchParams.get("chat")).toBe(id);
+    compose("Where should we start?");
+    await within(
+        screen.getByRole("list", { name: "Chat messages" })
+    ).findByText("Where should we start?");
+    await act(async () => {
+        output.send("accepted", run);
+        output.send("delta", { text: "Saved partial" });
+    });
+    await screen.findByText("Saved partial");
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await screen.findByText("Stopping response…");
+    persisted = [
+        message(userId, "Where should we start?"),
+        message(assistantId, "Saved partial", cancelled),
+    ];
+    await act(async () => {
+        output.send("terminal", cancelled);
+        output.close();
+    });
+    await screen.findByText("Response stopped.");
+    expect(fetcher).toHaveBeenCalledWith(
+        "/api/chats/" + id + "/runs",
+        expect.objectContaining({
+            body: JSON.stringify({
+                expected_leaf_id: null,
+                content: [{ type: "text", text: "Where should we start?" }],
+            }),
+        })
+    );
+    app.unmount();
+    render(<Chat initialChatId={id} />);
+    await screen.findByText("Saved partial");
+});
+
+test("replays an ambiguous submission using the same key and saved output", async () => {
+    let attempts = 0;
+    const keys: string[] = [];
+    const complete: ChatRun = {
+        ...run,
+        status: "completed",
+        finish_reason: "stop",
+    };
+    installFetch((path, options) => {
+        if (path.endsWith("/messages") && attempts === 2)
+            return page([
+                message(userId, "Hello"),
+                message(assistantId, "Already saved", complete),
+            ]);
+        if (!path.endsWith("/runs")) return;
+        keys.push(new Headers(options?.headers).get("Idempotency-Key") ?? "");
+        attempts += 1;
+        if (attempts === 1)
+            return Response.json({ detail: "Disconnected" }, { status: 502 });
+        return Response.json(complete);
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("heading", { name: saved.title });
+    compose("Hello");
+    fireEvent.click(await screen.findByRole("button", { name: "Retry send" }));
+    await screen.findByText("Already saved");
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[0]).toBe(keys[1]);
+});
+
+test("renames, archives, restores, and removes a chat with confirmation", async () => {
+    let chat = saved;
+    const fetcher = installFetch((path, options) => {
+        if (path.startsWith("/api/chats?")) {
+            const filter = path.includes("archive=archived");
+            return Response.json({
+                items: !!chat.archived_at === filter ? [chat] : [],
+                next_cursor: null,
+            });
+        }
+        if (path !== "/api/chats/" + id) return;
+        if (options?.method === "PATCH") {
+            const fields: { title?: string; archived?: boolean } = JSON.parse(
+                String(options.body)
+            );
+            chat = {
+                ...chat,
+                title: fields.title ?? chat.title,
+                archived_at:
+                    fields.archived === undefined
+                        ? chat.archived_at
+                        : fields.archived
+                          ? "2026-01-01"
+                          : null,
+                revision: chat.revision + 1,
+            };
+        }
+        if (options?.method === "DELETE")
+            return new Response(null, { status: 204 });
+        return Response.json(chat);
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("heading", { name: saved.title });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByLabelText("Conversation title"), {
+        target: { value: "Project notes" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save title" }));
+    await screen.findByRole("heading", { name: "Project notes" });
+    expect(fetcher).toHaveBeenCalledWith(
+        "/api/chats/" + id,
+        expect.objectContaining({
+            headers: expect.objectContaining({ "If-Match": '"1"' }),
+        })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    await screen.findByRole("button", { name: "Restore" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Archived chats" }));
+    await within(screen.getByRole("complementary")).findByRole("button", {
+        name: "Project notes",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await screen.findByRole("button", { name: "Archive" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep chat" }));
+    expect(
+        screen.queryByRole("button", { name: "Delete permanently" })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() =>
+        expect(
+            screen.queryByRole("heading", { name: "Project notes" })
+        ).toBeNull()
+    );
+});
+
+test("pages the chat list and prepends older conversation messages", async () => {
+    installFetch((path) => {
+        if (path.includes("cursor=chat-cursor"))
+            return Response.json({ items: [saved], next_cursor: null });
+        if (path.startsWith("/api/chats?"))
+            return Response.json({ items: [], next_cursor: "chat-cursor" });
+        if (path.endsWith("cursor=earlier"))
+            return page([message(userId, "Earlier question")]);
+        if (path.endsWith("/messages"))
+            return page(
+                [
+                    message(assistantId, "Latest reply", {
+                        ...run,
+                        status: "completed",
+                    }),
+                ],
+                "earlier"
+            );
+    });
+    render(<Chat initialChatId={null} />);
+    fireEvent.click(await screen.findByRole("button", { name: "More chats" }));
+    fireEvent.click(await screen.findByRole("button", { name: saved.title }));
+    await screen.findByText("Latest reply");
+    fireEvent.click(
+        screen.getByRole("button", { name: "Load earlier messages" })
+    );
+    await screen.findByText("Earlier question");
+    expect(
+        within(
+            screen.getByRole("list", { name: "Chat messages" })
+        ).getAllByRole("listitem")[0].textContent
+    ).toContain("Earlier question");
+});
+
+test("reloads durable output when the stream ends before a terminal event", async () => {
+    const output = stream();
+    let interrupted = false;
+    installFetch((path) => {
+        if (path.endsWith("/runs")) return output.response;
+        if (path.endsWith("/messages") && interrupted)
+            return page([
+                message(assistantId, "Checkpointed", {
+                    ...run,
+                    status: "interrupted",
+                }),
+            ]);
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("heading", { name: saved.title });
+    compose("Hello");
+    await act(async () => {
+        output.send("accepted", run);
+        output.send("delta", { text: "Unsaved" });
+    });
+    await screen.findByText("Unsaved");
+    interrupted = true;
+    output.close();
+    await screen.findByText("Checkpointed");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+});
+
+test("parses keepalives, split CRLF and UTF-8 chunks", async () => {
+    const bytes = new TextEncoder().encode(
+        ': ping\r\n\r\nevent: delta\r\ndata: {"text":"你好"}\r\n\r\n'
+    );
+    const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+            controller.close();
+        },
+    });
+    const updates = [];
+    for await (const event of readChatEvents(body)) updates.push(event);
+    expect(updates).toEqual([{ type: "delta", text: "你好" }]);
+});
+
+test("redirects expired sessions to login", async () => {
+    installFetch(() => new Response(null, { status: 401 }));
+    render(<Chat initialChatId={null} />);
+    await waitFor(() =>
+        expect(navigate.replace).toHaveBeenCalledWith("/login?expired=1")
+    );
+});
+
+test("rechecks a generating conversation after refresh and renders the terminal checkpoint", async () => {
+    let reads = 0;
+    installFetch((path) => {
+        if (path.endsWith("/messages")) {
+            reads += 1;
+            const completed = reads > 1;
+            return page([
+                message(
+                    assistantId,
+                    completed ? "Final checkpoint" : "Partial",
+                    completed
+                        ? {
+                              ...run,
+                              status: "completed",
+                              finish_reason: "length",
+                          }
+                        : run
+                ),
+            ]);
+        }
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("button", { name: "Stop" });
+    await screen.findByText("Final checkpoint", {}, { timeout: 3000 });
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+test("refreshes stale leaf and title revisions while keeping the draft", async () => {
+    let stale = false;
+    installFetch((path, options) => {
+        if (path.endsWith("/runs")) {
+            stale = true;
+            return Response.json(
+                { detail: "The selected conversation has changed." },
+                { status: 409 }
+            );
+        }
+        if (path.endsWith("/messages") && stale)
+            return page([
+                message(assistantId, "Other tab reply", {
+                    ...run,
+                    status: "completed",
+                }),
+            ]);
+        if (options?.method === "PATCH")
+            return Response.json(
+                { detail: "Chat metadata has changed." },
+                { status: 412 }
+            );
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("heading", { name: saved.title });
+    compose("Keep this draft");
+    await screen.findByText("Other tab reply");
+    expect(
+        (
+            screen.getByRole("textbox", {
+                name: "Message Xenon",
+            }) as HTMLTextAreaElement
+        ).value
+    ).toBe("Keep this draft");
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByLabelText("Conversation title"), {
+        target: { value: "Pending title" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save title" }));
+    await screen.findByText("Chat metadata has changed.");
+    expect(
+        (
+            screen.getByRole("textbox", {
+                name: "Conversation title",
+            }) as HTMLInputElement
+        ).value
+    ).toBe("Pending title");
+});
+
+test.each([
+    [
+        { ...run, status: "failed", problem: { detail: "Provider failed" } },
+        "",
+        "Provider failed",
+    ],
+    [{ ...run, status: "failed" }, "", "The response failed."],
+    [
+        { ...run, status: "completed" },
+        "",
+        "The model returned an empty response.",
+    ],
+    [{ ...run, cancellation_requested: true }, "Partial", "Stopping response…"],
+] as const)(
+    "renders generation state restored from saved history",
+    async (generation, text, label) => {
+        installFetch((path) => {
+            if (path.endsWith("/messages")) {
+                const reply = message(assistantId, text, generation);
+                return page([text ? reply : { ...reply, content: [] }]);
+            }
+        });
+        render(<Chat initialChatId={id} />);
+        await screen.findByText(label);
+    }
+);
+
+test("rejects malformed SSE data and preserves recoverable error events", async () => {
+    const broken = stream();
+    broken.send("delta", { text: 7 });
+    broken.close();
+    if (!broken.response.body) throw new Error("Missing body");
+    const result = readChatEvents(broken.response.body);
+    await expect(result.next()).rejects.toThrow("Invalid chat response");
+
+    const error = stream();
+    error.send("future", {});
+    error.send("error", { detail: "Reload the conversation." });
+    error.close();
+    if (!error.response.body) throw new Error("Missing body");
+    const received = readChatEvents(error.response.body);
+    await expect(received.next()).resolves.toEqual({
+        value: { type: "error", detail: "Reload the conversation." },
+        done: false,
+    });
+    await received.return(undefined);
+});
+
+test("preserves older loaded messages when a streamed turn reloads history", async () => {
+    const output = stream();
+    const earlier = message("msg_older", "Earlier message");
+    const latest = message("msg_existing", "Existing message");
+    const complete: ChatRun = { ...run, status: "completed" };
+    let completed = false;
+    installFetch((path) => {
+        if (path.endsWith("/runs")) return output.response;
+        if (path.endsWith("cursor=older")) return page([earlier]);
+        if (path.endsWith("/messages"))
+            return page(
+                completed
+                    ? [
+                          latest,
+                          message(userId, "A follow-up"),
+                          message(assistantId, "Final answer", complete),
+                      ]
+                    : [latest],
+                "older"
+            );
+    });
+    render(<Chat initialChatId={id} />);
+    fireEvent.click(
+        await screen.findByRole("button", { name: "Load earlier messages" })
+    );
+    await screen.findByText("Earlier message");
+    compose("A follow-up");
+    await screen.findByText("Sending message…");
+    completed = true;
+    await act(async () => {
+        output.send("accepted", run);
+        output.send("terminal", complete);
+        output.close();
+    });
+    await screen.findByText("Final answer");
+    expect(screen.getByText("Earlier message")).toBeTruthy();
+    expect(
+        screen.queryByRole("button", { name: "Load earlier messages" })
+    ).toBeNull();
+});

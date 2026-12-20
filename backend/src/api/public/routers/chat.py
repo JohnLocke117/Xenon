@@ -1,88 +1,219 @@
-"""Expose authenticated generation as JSON or newline-delimited JSON."""
+"""Expose authenticated personal conversations and generation streams."""
 
-import logging
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import aclosing
-from typing import Annotated
+from collections.abc import AsyncGenerator
+from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from anyio import CancelScope
+from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from starlette.types import Send
 
 from src.api.deps import SettingsDep
+from src.api.models.chat_model import (
+    ChatCreate,
+    ChatPage,
+    ChatPatch,
+    ChatView,
+    MessageId,
+    MessagePage,
+    RunCreate,
+    RunView,
+)
 from src.api.public.deps import BearerToken, get_principal
 from src.auth.principal import Principal
+from src.db.resource_id import parse_resource_id
 from src.db.session import get_db
-from src.exceptions.problem_detail import ProblemDetail
-from src.llm.provider import ChatRequest, ChatResponse, Delta, Done, Event, ProviderError, Start
-from src.llm.service import select_provider
+from src.exceptions.base import AppException
+from src.exceptions.exceptions import NotFoundError
+from src.services import chat as chats
+from src.services.chat_runs import admit_turn, owned_run, request_cancellation
+from src.services.generation import stream_run
 
-logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v1/chats", tags=["chats"])
+type ChatSession = Annotated[Session, Depends(get_db, scope="function")]
+type PageSize = Annotated[int, Query(ge=1, le=100)]
+type Cursor = Annotated[str | None, Query(max_length=1024)]
 
 
-def authenticate_chat(
-    token: BearerToken,
-    db: Annotated[Session, Depends(get_db, scope="function")],
-) -> Principal:
-    """Release the authentication database session before generation streams."""
+def authenticate_chat(token: BearerToken, db: ChatSession) -> Principal:
+    """Resolve the principal without retaining a session during streaming."""
     return get_principal(token, db)
 
 
-router = APIRouter(prefix="/api/v1", dependencies=[Depends(authenticate_chat)])
+type ChatPrincipal = Annotated[Principal, Depends(authenticate_chat)]
 
 
-class ErrorEvent(BaseModel):
-    """Carry the same problem details after HTTP headers have been sent."""
+class GenerationResponse(StreamingResponse):
+    """Close generation even when the client disconnects during a socket send."""
 
-    type: str = "error"
-    problem: ProblemDetail
+    def __init__(self, events: AsyncGenerator[str]) -> None:
+        """Send SSE without buffering or caching."""
+        self.events = events
+        super().__init__(
+            events,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
-
-async def event_lines(events: AsyncGenerator[Event]) -> AsyncIterator[str]:
-    """Encode a stream, preserving text and closing the provider on cancellation."""
-    async with aclosing(events):
+    async def stream_response(self, send: Send) -> None:
+        """Close the stream under a shield so partial content can be finalized."""
         try:
-            async for event in events:
-                yield event.model_dump_json() + "\n"
-        except ProviderError as exc:
-            yield ErrorEvent(problem=exc.to_problem()).model_dump_json() + "\n"
-        except Exception:
-            logger.exception("Chat stream failed")
-            error = ProviderError(502, "provider_error", "The model stopped unexpectedly.")
-            yield ErrorEvent(problem=error.to_problem()).model_dump_json() + "\n"
+            await super().stream_response(send)
+        finally:
+            with CancelScope(shield=True):
+                await self.events.aclose()
 
 
-async def collect(events: AsyncGenerator[Event]) -> ChatResponse:
-    """Collect the same normalized events for clients that request JSON."""
-    start = None
-    chunks: list[str] = []
-    async with aclosing(events):
-        async for event in events:
-            if isinstance(event, Start):
-                start = event
-            elif isinstance(event, Delta):
-                chunks.append(event.text)
-            elif isinstance(event, Done) and start is not None:
-                return ChatResponse(
-                    request_id=start.request_id,
-                    model=start.model,
-                    text="".join(chunks),
-                    completion=event,
-                )
-    raise ProviderError(502, "provider_error", "The model ended without a complete response.")
+class ChatPreconditionRequired(AppException):
+    """Require a chat revision for optimistic metadata writes."""
+
+    status_code = 428
+    title = "Precondition Required"
 
 
-@router.post("/chat", response_model=ChatResponse)
-async def generate_chat(
-    body: ChatRequest, settings: SettingsDep
-) -> ChatResponse | StreamingResponse:
-    """Generate from the supplied conversation snapshot using the configured provider."""
-    events = select_provider(settings.llm).generate(body)
-    if not body.stream:
-        return await collect(events)
-    return StreamingResponse(
-        event_lines(events),
-        media_type="application/x-ndjson",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+def chat_key(chat_id: str) -> UUID:
+    """Resolve a canonical chat ID or return a resource-shaped error."""
+    try:
+        return parse_resource_id("chat", chat_id)
+    except ValueError as exc:
+        raise NotFoundError("Chat not found") from exc
+
+
+def run_key(run_id: str) -> UUID:
+    """Resolve a canonical run ID or return a resource-shaped error."""
+    try:
+        return parse_resource_id("run", run_id)
+    except ValueError as exc:
+        raise NotFoundError("Generation run not found") from exc
+
+
+def chat_headers(response: Response, result: ChatView) -> ChatView:
+    """Attach metadata validators and prevent authenticated response caching."""
+    response.headers["ETag"] = f'"{result.revision}"'
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("", status_code=201)
+def create_chat(
+    body: ChatCreate, response: Response, principal: ChatPrincipal, db: ChatSession
+) -> ChatView:
+    """Create an owned chat and return its metadata."""
+    result = chats.create_chat(db, principal.user_id, body.title)
+    db.commit()
+    response.headers["Location"] = f"/api/v1/chats/{result.id}"
+    return chat_headers(response, result)
+
+
+@router.get("")
+def list_chats(
+    response: Response,
+    principal: ChatPrincipal,
+    db: ChatSession,
+    archive: Literal["active", "archived", "all"] = "active",
+    cursor: Cursor = None,
+    limit: PageSize = 30,
+) -> ChatPage:
+    """List chats owned by the current principal."""
+    response.headers["Cache-Control"] = "no-store"
+    return chats.list_chats(db, principal.user_id, archive, cursor, limit)
+
+
+@router.get("/{chat_id}")
+def get_chat(
+    chat_id: str, response: Response, principal: ChatPrincipal, db: ChatSession
+) -> ChatView:
+    """Read the selected conversation leaf and metadata."""
+    return chat_headers(
+        response, chats.chat_view(chats.owned_chat(db, principal.user_id, chat_key(chat_id)))
     )
+
+
+@router.patch("/{chat_id}")
+def patch_chat(
+    chat_id: str,
+    body: ChatPatch,
+    response: Response,
+    principal: ChatPrincipal,
+    db: ChatSession,
+    if_match: Annotated[str | None, Header(max_length=32)] = None,
+) -> ChatView:
+    """Rename or archive against the current revision."""
+    if if_match is None:
+        raise ChatPreconditionRequired("Supply the current chat revision in If-Match")
+    result = chats.patch_chat(db, principal.user_id, chat_key(chat_id), if_match, body)
+    db.commit()
+    return chat_headers(response, result)
+
+
+@router.delete("/{chat_id}", status_code=204)
+def delete_chat(chat_id: str, principal: ChatPrincipal, db: ChatSession) -> Response:
+    """Hard-delete an idle personal chat."""
+    chats.delete_chat(db, principal.user_id, chat_key(chat_id))
+    db.commit()
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{chat_id}/messages")
+def get_messages(
+    chat_id: str,
+    response: Response,
+    principal: ChatPrincipal,
+    db: ChatSession,
+    leaf_id: MessageId | None = None,
+    cursor: Cursor = None,
+    limit: PageSize = 50,
+) -> MessagePage:
+    """Read a page of saved conversation history."""
+    chat = chats.owned_chat(db, principal.user_id, chat_key(chat_id))
+    response.headers["Cache-Control"] = "no-store"
+    return chats.history(db, chat, leaf_id, cursor, limit)
+
+
+@router.post(
+    "/{chat_id}/runs",
+    response_model=RunView,
+    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
+def create_run(
+    chat_id: str,
+    body: RunCreate,
+    response: Response,
+    principal: ChatPrincipal,
+    settings: SettingsDep,
+    db: ChatSession,
+    idempotency_key: Annotated[str, Header(pattern=r"^[a-zA-Z0-9_.:-]{1,200}$")],
+) -> RunView | GenerationResponse:
+    """Persist a turn, then stream it or return its previously accepted run."""
+    run, is_new = admit_turn(
+        db, principal.user_id, chat_key(chat_id), body, idempotency_key, settings.llm
+    )
+    db.commit()
+    if is_new:
+        return GenerationResponse(stream_run(run, settings.llm))
+    response.headers["Cache-Control"] = "no-store"
+    return run
+
+
+@router.get("/{chat_id}/runs/{run_id}")
+def get_run(
+    chat_id: str, run_id: str, response: Response, principal: ChatPrincipal, db: ChatSession
+) -> RunView:
+    """Read durable run state within the caller's conversation."""
+    chat = chats.owned_chat(db, principal.user_id, chat_key(chat_id))
+    response.headers["Cache-Control"] = "no-store"
+    return RunView.from_row(owned_run(db, chat.id, run_key(run_id)))
+
+
+@router.put("/{chat_id}/runs/{run_id}/cancellation")
+def cancel_run(
+    chat_id: str, run_id: str, response: Response, principal: ChatPrincipal, db: ChatSession
+) -> RunView:
+    """Record an idempotent cancellation request for an owned run."""
+    chat = chats.owned_chat(db, principal.user_id, chat_key(chat_id))
+    result = request_cancellation(db, chat.id, run_key(run_id))
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result

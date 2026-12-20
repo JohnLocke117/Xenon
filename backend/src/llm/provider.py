@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from src.config.llm import CONTEXT_MESSAGE_LIMIT, MAX_MESSAGE_CHARS
 from src.exceptions.base import AppException
 
 
@@ -12,14 +13,13 @@ class Message(BaseModel):
     """A provider-independent conversation turn."""
 
     role: Literal["user", "assistant"]
-    content: Annotated[str, StringConstraints(min_length=1, max_length=16_000)]
+    content: Annotated[str, StringConstraints(min_length=1, max_length=MAX_MESSAGE_CHARS)]
 
 
 class ChatRequest(BaseModel):
-    """A bounded conversation snapshot supplied by the caller."""
+    """Bounded model context prepared by the generation service."""
 
-    messages: list[Message] = Field(min_length=1, max_length=40)
-    stream: bool = False
+    messages: list[Message] = Field(min_length=1, max_length=CONTEXT_MESSAGE_LIMIT)
 
 
 class Usage(BaseModel):
@@ -29,14 +29,6 @@ class Usage(BaseModel):
     output_tokens: int | None = None
     simulated: bool = False
     cost_usd: float | None = None
-
-
-class Start(BaseModel):
-    """Identify a generation before sending text."""
-
-    type: Literal["start"] = "start"
-    request_id: str
-    model: str
 
 
 class Delta(BaseModel):
@@ -56,15 +48,6 @@ class Done(BaseModel):
     first_chunk_ms: float | None
 
 
-class ChatResponse(BaseModel):
-    """Return a complete generation using the same metadata as streaming."""
-
-    request_id: str
-    model: str
-    text: str
-    completion: Done
-
-
 class ProviderError(AppException):
     """Carry a safe problem description across the HTTP and streaming boundaries."""
 
@@ -75,11 +58,11 @@ class ProviderError(AppException):
         super().__init__(detail, extensions={"code": code})
 
 
-type Event = Start | Delta | Done
+type Event = Delta | Done
 
 
 class Provider(Protocol):
-    """Produce a normalized stream for either API response mode."""
+    """Produce a normalized stream from prepared model context."""
 
     def generate(self, request: ChatRequest) -> AsyncGenerator[Event]:
         """Open a generation, raising known setup errors before returning."""

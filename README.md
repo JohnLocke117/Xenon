@@ -38,12 +38,17 @@ Set `LLM_PROVIDER=mock` in `backend/.env` and restart the API. With Docker
 Compose, recreate the API container so it picks up the changed environment.
 Sign in, send a message from the dashboard, and watch the response appear in
 chunks. Click **Stop** during a response to cancel it and keep the text already
-received. The transcript is held in the current page. The API accepts a
-conversation snapshot, and there is no conversation database in this slice.
+received. Chats and messages are saved in PostgreSQL, so you can reopen and
+continue a conversation. The test command also runs migration and chat integration
+tests when `XENON_CHAT_TEST_DSN` points to a disposable PostgreSQL 17 database
+with the `xenon_web` role created.
 
 | Backend setting | Default | Effect |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `disabled` | Select `mock` to enable local generation. |
+| `LLM_GENERATION_TIMEOUT_SECONDS` | `180` | Limit the request-scoped generation time. |
+| `LLM_CHECKPOINT_SECONDS` | `2` | Save partial output and check for stop requests at this interval. |
+| `LLM_RUN_LEASE_SECONDS` | `30` | Allow recovery after a run stops renewing its database lease. |
 | `MOCK_LLM_FIXTURE` | `default` | Choose `default`, `short`, `technical`, or `mixed`. |
 | `MOCK_LLM_SCENARIO` | `success` | Choose one of the scenarios below. |
 | `MOCK_LLM_TTFT_MS` | `300` | Delay before the first text chunk. |
@@ -58,18 +63,20 @@ The default fixture gives a conversational reply to any prompt. Set
 stream, including highlighted code, tables, inline and display math, and Unicode.
 
 Use `slow_start` or `slow_stream` to multiply the corresponding delay by five.
-Choose `empty` or `truncated` for successful edge cases. `error_before` and
-`rate_limit` return an HTTP problem before streaming, while `error_midstream`
-returns a problem after partial text. `timeout` emits a timeout problem after the
+Choose `empty` or `truncated` for successful edge cases. `error_before` and `rate_limit` fail after the run is accepted, while
+`error_midstream` fails after partial text. `timeout` emits a timeout problem after the
 configured first-chunk delay. For cancellation, use `slow_stream` with the
 `technical` fixture and click **Stop**. Set both delays and jitter to zero to
 exercise the provider without wait time.
 
-Authenticated clients can POST a message snapshot to `/api/v1/chat`. Set
-`stream: true` to get newline-delimited JSON events (`start`, `delta`, and
-`done` or `error`). Omit it to receive a complete JSON response. Mock usage
-contains approximate token counts marked as simulated, zero cost, and measured
-generation timings.
+Authenticated clients create or list conversations at `/api/v1/chats`.
+Submit a turn to `POST /api/v1/chats/{chat_id}/runs` with an `Idempotency-Key`,
+the current `expected_leaf_id` (null for an empty chat), and
+`"content": [{"type": "text", "text": "Hello"}]`. A new run streams SSE
+`accepted`, `delta`, and `terminal` events. An exact retry returns the saved
+run as JSON. Retrieve the saved path at `/api/v1/chats/{chat_id}/messages`.
+See the [core chat workflow](docs/Engineering/Core-Chat-Workflow.md) for
+cancellation, recovery, and deletion behavior.
 
 To add a real provider, implement the normalized generation contract in
 `backend/src/llm/provider.py` and register its configuration and selection in the

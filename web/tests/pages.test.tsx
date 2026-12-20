@@ -32,7 +32,9 @@ test("dashboard presents a chat composer and navigation to settings", async () =
             role: "basic",
         }),
     });
-    const page = renderToStaticMarkup(await Dashboard());
+    const page = renderToStaticMarkup(
+        await Dashboard({ searchParams: Promise.resolve({}) })
+    );
     expect(page).toContain("Message Xenon");
     expect(page).toContain('aria-label="Send message"');
     expect(page).toContain('disabled=""');

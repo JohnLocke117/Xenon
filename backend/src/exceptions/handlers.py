@@ -33,6 +33,7 @@ def problem_response(problem: ProblemDetail) -> JSONResponse:
         status_code=problem.status,
         content=problem.model_dump(),
         media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -91,6 +92,7 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         title="Validation Error",
         status=422,
         detail="Request Validation Failed",
+        code="validation_error",
         instance=request.url.path,
         errors=[{"loc": e["loc"], "type": e["type"]} for e in exc.errors()],
     )

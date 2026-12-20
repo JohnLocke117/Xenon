@@ -4,18 +4,17 @@ import asyncio
 from collections.abc import AsyncGenerator
 from random import Random
 from time import perf_counter
-from uuid import uuid4
 
-from src.config.llm import LLMSettings
+from src.config.llm import MockSettings
 
 from .fixtures import FIXTURES
-from .provider import ChatRequest, Delta, Done, Event, ProviderError, Start, Usage
+from .provider import ChatRequest, Delta, Done, Event, ProviderError, Usage
 
 
 class MockProvider:
     """Use one immutable configuration snapshot for independent generations."""
 
-    def __init__(self, settings: LLMSettings) -> None:
+    def __init__(self, settings: MockSettings) -> None:
         """Keep the validated application configuration."""
         self.settings = settings
 
@@ -33,7 +32,6 @@ class MockProvider:
         settings = self.settings
         scenario = settings.mock_llm_scenario
         started = perf_counter()
-        yield Start(request_id=str(uuid4()), model="mock")
         delay = settings.mock_llm_ttft_ms * (5 if scenario == "slow_start" else 1)
         await asyncio.sleep(delay / 1000)
         if scenario == "timeout":
