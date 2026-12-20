@@ -51,3 +51,41 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 .github/scripts/cleanup_candidates.py
+  promote:
+    needs: release
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.release.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: xenon
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Create Deployments repository token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DEPLOYMENTS_APP_ID }}
+          private-key: ${{ secrets.DEPLOYMENTS_APP_PRIVATE_KEY }}
+          owner: JohnLocke117
+          repositories: Project-Halo-Deployments
+      - name: Check out Deployments
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: JohnLocke117/Project-Halo-Deployments
+          ref: main
+          path: deployments
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Promote latest published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEPLOYMENTS_DIR: ${{ github.workspace }}/deployments
+        run: python3 xenon/.github/scripts/promote.py
