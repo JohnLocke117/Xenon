@@ -2,9 +2,21 @@
 
 ## Goal and current state
 
-Build and verify Xenon on pull requests and on `main`. Publish a matched backend and web image pair from a passing `main` commit, then create a versioned GitHub release. A later GitOps step will deploy the released digests to the LAN K3s cluster.
+Build and verify Xenon on pull requests targeting `dev` or `main` and on pushes to `main`. Publish a matched backend and web image pair from a passing `main` commit, create a versioned GitHub release, and promote its digests to the LAN K3s cluster through the Deployments repository and Argo CD.
 
-The backend and web workflows run their respective checks, scan and publish candidate images, and record digests. The release workflow coordinates passing `main` runs. The SonarQube Cloud project, GitHub settings and first end-to-end release still need to be configured and verified.
+The backend and web workflows run their respective checks and scan images; trusted pushes to `main` also publish candidate images and record their digests. The release workflow coordinates passing `main` runs and promotes the latest published release. The full flow still needs an end-to-end verification with a deliberate application change.
+
+## Development and deployment flow
+
+Halo has one Xenon environment. It runs the latest promoted release while feature work continues on `dev`:
+
+1. Develop on a feature branch and open a pull request targeting `dev`. Backend and web CI run for the PR, including image builds and tests, but do not publish images.
+2. Merge the PR into `dev` after checks pass. A push to `dev` does not trigger another component CI run, publish images, create a release, or deploy the change.
+3. When ready to release, open a PR from `dev` to `main`. Component CI runs for the PR without publishing images.
+4. Merge to `main`. Backend and web CI run again on the merged commit. If their required checks pass, each publishes its tested candidate image to GHCR; the release workflow verifies the matching pair, tags the images and publishes a GitHub release.
+5. The promotion job authenticates with the GitHub App and updates both image digests together in the Deployments repository's `main` branch. Argo CD tracks that branch and automatically syncs the resulting Xenon configuration to Halo.
+
+The cluster uses immutable image digests, not a mutable image tag. Merging to `dev` does not update the single deployed environment. Pull requests targeting branches other than `dev` or `main` and feature-branch pushes do not trigger the component workflows. Manual workflow dispatch remains available for diagnostics and release recovery.
 
 ## Agreed decisions
 
@@ -17,7 +29,7 @@ The backend and web workflows run their respective checks, scan and publish cand
 - While pre-1.0, increment minor for features and breaking changes, and patch for fixes and other changes. Record breaking changes in release notes. Move to `1.0.0` deliberately when the public API is stable; thereafter increment major for breaking changes.
 - Keep all successful release images initially. Clean up temporary candidate images separately while preserving released, deployed and rollback digests. Define candidate cleanup timing during implementation.
 - Scan images with Trivy, report all severities and block releases on CRITICAL vulnerabilities initially. Review the first results before considering a HIGH threshold.
-- For fork PRs, run lint, Gitleaks, tests, image builds and Trivy without repository secrets. A maintainer brings the exact reviewed commit into a trusted branch for Sonar analysis before merge. Run the full Sonar quality gate again on `main` before release.
+- For fork PRs, run lint, Gitleaks, tests, image builds and Trivy without repository secrets. A maintainer runs the trusted Sonar review against the exact fork commit before merge. Run the full Sonar quality gate again on `main` before release.
 - Require backend and web CI and a maintainer-approved fork PR check that passes only after trusted Sonar analysis succeeds for the exact PR head commit. Repeat that check after any new commit. Require both Sonar gates again on `main` before release.
 - Process releases in `main` commit order. Wait for both component workflows for each commit, release passing commits in order, and skip failed commits once their checks finish. Serialize version calculation and release creation to prevent version collisions.
 - Use the Git release tag as the authoritative release version. Supply that version to the running application through deployment configuration, with `dev` as the local development value.
@@ -30,7 +42,7 @@ Use three workflow files. Backend and web remain independently visible in GitHub
 
 ### Backend CI
 
-Trigger on pull requests and every push to `main`. Support manual dispatch for diagnosis.
+Trigger on pull requests targeting `dev` or `main` and every push to `main`. Support manual dispatch for diagnosis.
 
 ```mermaid
 flowchart TD
@@ -55,7 +67,7 @@ flowchart TD
 
 ### Web CI
 
-Trigger on pull requests and every push to `main`. Support manual dispatch for diagnosis.
+Trigger on pull requests targeting `dev` or `main` and every push to `main`. Support manual dispatch for diagnosis.
 
 ```mermaid
 flowchart TD
@@ -69,7 +81,7 @@ flowchart TD
     G -->|No| I[Complete PR checks]
 ```
 
-1. Run ESLint, Prettier and TypeScript checks. Run web tests when a test suite exists; the current package has no test script.
+1. Run ESLint, Prettier, TypeScript checks and web tests with coverage.
 2. Analyze web code with SonarQube Cloud and wait for the quality gate. Provide coverage when a meaningful coverage report is available.
 3. Build the web image for `linux/amd64`, scan the built image with Trivy and perform a container smoke test.
 4. On `main` only, publish the scanned image to GHCR under a commit-SHA candidate tag and record the immutable digest, commit SHA and workflow run ID as outputs accessible to the release workflow.
@@ -78,7 +90,7 @@ PR workflows do not publish images. Fork PRs run the remaining checks without se
 
 ### Release workflow
 
-Trigger on completion of either component workflow and support manual retry for an explicit `main` commit. GitHub's `workflow_run` event fires for one workflow at a time, so the release workflow must query both workflows and verify successful completed runs for the **same exact commit SHA**, repository and `main` push event. If the counterpart is still running, exit without releasing; its completion will trigger another evaluation. A missing, failed or cancelled counterpart blocks release for that commit. Manual retry applies the same checks.
+Trigger on completion of either component workflow and support manual retry of the `main` release backlog. GitHub's `workflow_run` event fires for one workflow at a time, so the release workflow queries both workflows and verifies successful completed runs for the **same exact commit SHA**, repository and `main` push event. If the counterpart is still running, it exits without releasing; its completion triggers another evaluation. A missing, failed or cancelled counterpart blocks release for that commit. Manual retry applies the same checks.
 
 ```mermaid
 flowchart TD
@@ -95,7 +107,8 @@ flowchart TD
     J --> K[Create Git tag and GitHub release]
     K --> L[Record image pair and digests]
     L --> C
-    L -. Future .-> M[Update GitOps and sync Argo CD]
+    L --> M[Promote digests to Deployments main]
+    M --> N[Argo CD syncs Xenon]
 ```
 
 Every completion re-evaluates the unreleased `main` backlog in commit order. This lets a later commit proceed when an earlier commit finishes, including when the earlier commit fails. A missing run requires investigation or a retry before later releases proceed. Release retries must resume partial work without changing the assigned version or digests.
@@ -104,7 +117,7 @@ Every completion re-evaluates the unreleased `main` backlog in commit order. Thi
 2. Serialize release creation. Under the lock, recheck existing releases and the `main` history, and calculate the next version from the last successful release and unreleased commit range. A rerun for an already released SHA must reuse its release and digests.
 3. Apply the same immutable version tag to each recorded image digest without rebuilding. Verify both tags resolve to the expected digests.
 4. Create the Git tag on the tested commit and publish one GitHub release with release notes, both image names and digests. Treat the release as complete only after both images and the release record exist. On partial failure, retry safely with the same version and digests.
-5. In the later GitOps milestone, update both digests together in the deployment repository only after release completion. Argo CD will sync from Git.
+5. After release completion, promote both digests together to Deployments `main`. Argo CD detects the change and syncs Xenon. Promotion can be retried independently of release publication.
 
 The release workflow is privileged. Accept only outputs from trusted `main` push runs, never execute downloaded build artifacts as scripts, and grant minimal permissions. Do not promote a stale run over a newer deployed commit. Enforce and test the agreed ordering policy for overlapping commits before enabling automatic deployment. `workflow_run` is emitted separately for each completed workflow and can access write permissions, so verify run identity before using artifacts. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) · [Cross-run artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data)
 
@@ -130,7 +143,7 @@ Fetch full history and tags for version calculation. Map squash-merged Conventio
 - The release workflow can be dispatched on `main` to re-evaluate the backlog after a transient failure. Draft releases reserve versions during promotion. A retry verifies the reserved SHA and digests before completing the same release.
 - The weekly cleanup deletes package versions older than 30 days only when every tag is a `sha-` candidate, all associated component runs are complete and at least one failed, and no release reserves the commit. Versions with release tags are retained. Grant the repository Actions access to administer both GHCR packages and validate cleanup against disposable candidates first. GHCR deletes the entire package version, including all its tags.
 - Successful release images retain their candidate tags because GHCR package-version deletion also removes the release tag. A rerun that builds different image contents for an existing commit-SHA candidate stops instead of replacing that tag.
-- Configure a GitOps repository and grant Argo CD read access after the application manifests exist. Add a release promotion step that writes both released digests and the version together. Install Argo CD on K3s, register that repository, sync the initial deployment manually and then enable automated sync. This GitOps promotion and cluster setup are future work.
+- The promotion job uses `DEPLOYMENTS_APP_ID` and `DEPLOYMENTS_APP_PRIVATE_KEY` to authenticate a GitHub App with access to the Deployments repository. Argo CD tracks Deployments `main` with automated sync and self-healing; automated pruning is disabled. If promotion fails after publication, resolve the cause and manually dispatch the Release workflow on `main` to retry.
 
 ## Implementation and verification checkpoints
 
@@ -139,7 +152,7 @@ Fetch full history and tags for version calculation. Map squash-merged Conventio
 3. Add AMD64 image builds, image scanning and smoke tests. Verify each scanner failure stops publication and the published candidate digest matches the scanned image.
 4. Add the release coordinator and version calculation. Exercise success, failed and missing counterparts, out-of-order completion, duplicate triggers, reruns and partial publishing. Verify two versioned images and one release reference the same tested commit.
 5. Confirm public image pulls from an AMD64 environment. Build and smoke-test ARM64 images locally on the Mac. Test image-pair rollback after the K3s deployment exists.
-6. Add the GitOps digest update after Argo CD and the GitOps repository are ready. Verify an older run cannot replace a newer deployment.
+6. Verify the GitOps digest update and Argo CD rollout end to end with a deliberate application change. Verify an older run cannot replace a newer deployment.
 
 ## Implementation details to verify
 
