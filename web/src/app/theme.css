@@ -16,6 +16,8 @@
     --input: #8d8c82;
     --ring: #596844;
     --destructive: #a3282d;
+    --success: #22633e;
+    --success-surface: #e1f2e6;
 }
 
 .xenon-auth-layout {

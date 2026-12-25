@@ -26,6 +26,15 @@ def key_unavailable() -> ProviderError:
     return ProviderError(503, "credential_unavailable", "The saved API key could not be used.")
 
 
+def storage_unavailable() -> ProviderError:
+    """Report a server setup issue without exposing the encryption setting."""
+    return ProviderError(
+        503,
+        "credential_unavailable",
+        "Xenon’s API key storage is not configured. Ask your administrator to check the backend.",
+    )
+
+
 def validate_api_key(key: SecretStr) -> None:
     """Only accept a bounded, printable ASCII bearer token."""
     value = key.get_secret_value()
@@ -52,14 +61,14 @@ class PostgresCredentialStore:
     def cipher(self) -> AESGCM:
         key = self.settings.LLM_CREDENTIAL_KEY
         if key is None:
-            raise key_unavailable()
+            raise storage_unavailable()
         try:
             raw = base64.b64decode(key.get_secret_value(), validate=True)
             if len(raw) != 32:
                 raise ValueError
             return AESGCM(raw)
         except ValueError:
-            raise key_unavailable() from None
+            raise storage_unavailable() from None
 
     @staticmethod
     def aad(row: LLMCredential) -> bytes:

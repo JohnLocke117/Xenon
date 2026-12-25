@@ -68,7 +68,7 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     expect(content).toContain("alice@example.invalid");
     expect(content).toContain("Permanently delete my account");
     expect(content).not.toContain("Create token");
-    expect(content).not.toContain("New configuration");
+    expect(content).not.toContain("Add New Configuration");
 
     const shell = renderToStaticMarkup(
         await SettingsLayout({ children: general })
@@ -87,7 +87,7 @@ test("settings groups account, models, and tokens behind shared navigation", asy
 
     const models = renderToStaticMarkup(await LLMConfigurationsPage());
     expect(models).toContain("LLM Configurations");
-    expect(models).toContain("New configuration");
+    expect(models).toContain("Add New Configuration");
     expect(vi.mocked(loadPATPage)).not.toHaveBeenCalled();
 });
 

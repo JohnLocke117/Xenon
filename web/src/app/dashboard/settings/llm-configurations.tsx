@@ -1,344 +1,42 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import {
     llm,
     providerName,
     type ActiveConfiguration,
     type Catalog,
     type LLMConfiguration,
-    type Model,
     type Provider,
 } from "@/lib/llm-client";
+import {
+    ConfigurationActionDialog,
+    ConfigurationDeleteButton,
+    type ConfigurationAction,
+} from "./llm-configuration-action";
+import { ConfigurationDialog } from "./llm-configuration-dialog";
 
 const unavailable: Catalog = { models: [], freshness: "unavailable" };
-const selectClass =
-    "h-9 w-full rounded-control border bg-background px-3 text-sm";
 const providerPath = "models/openrouter";
-
-function ModelDetails({
-    model,
-    freshness,
-}: {
-    model?: Model;
-    freshness: Catalog["freshness"];
-}) {
-    if (!model)
-        return (
-            <p className="text-sm text-muted-foreground">
-                Model metadata unavailable.
-            </p>
-        );
-    const capabilities = [
-        model.reasoning && "Reasoning",
-        model.tools && "Tools",
-        model.structured_output && "Structured output",
-        model.temperature && "Temperature",
-        model.attachments && "Attachments",
-    ].filter(Boolean);
-    return (
-        <div className="space-y-1 rounded-surface border p-3 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">
-                {model.name}
-                {freshness === "stale" && " · Stale metadata"}
-            </p>
-            <p>
-                Context window{" "}
-                {model.context_window?.toLocaleString() ?? "unknown"}
-            </p>
-            <p>
-                Maximum output{" "}
-                {model.max_output_tokens?.toLocaleString() ?? "unknown"}
-            </p>
-            <p>
-                USD per million tokens · Input {model.input_price ?? "unknown"}{" "}
-                · Output {model.output_price ?? "unknown"}
-            </p>
-            {capabilities.length > 0 && <p>{capabilities.join(" · ")}</p>}
-        </div>
-    );
-}
-
-function ConfigurationForm({
-    existing,
-    providers,
-    catalog,
-    busy,
-    run,
-    close,
-}: {
-    existing: LLMConfiguration | null;
-    providers: Provider[];
-    catalog: Catalog;
-    busy: boolean;
-    run: (operation: () => Promise<string>) => void;
-    close: () => void;
-}) {
-    const [provider, setProvider] = useState<Provider>(
-        existing?.provider ?? providers[0] ?? "openrouter"
-    );
-    const [modelId, setModelId] = useState(existing?.model ?? "");
-    const [manual, setManual] = useState(
-        Boolean(
-            existing &&
-            !catalog.models.some((model) => model.id === existing.model)
-        )
-    );
-    const [search, setSearch] = useState("");
-    const selected = catalog.models.find((model) => model.id === modelId);
-    const matches = catalog.models.filter((model) =>
-        (model.name + " " + model.id)
-            .toLowerCase()
-            .includes(search.trim().toLowerCase())
-    );
-    const manualEntry = manual || !catalog.models.length;
-    const path = existing ? "configurations/" + existing.id : "configurations";
-
-    function submit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        const temperature = data.get("temperature");
-        const limit = data.get("max_output_tokens");
-        const fields = {
-            name: String(data.get("name")),
-            description: String(data.get("description")) || null,
-            model: provider === "mock" ? "mock" : modelId.trim(),
-            parameters: {
-                temperature: temperature
-                    ? Number(temperature)
-                    : temperature === null && existing?.model === modelId
-                      ? existing.parameters.temperature
-                      : null,
-                max_output_tokens: limit ? Number(limit) : null,
-            },
-        };
-        const key = String(data.get("api_key") ?? "");
-        run(async () => {
-            if (existing)
-                await llm(path, "PATCH", {
-                    ...fields,
-                    version: existing.version,
-                });
-            else
-                await llm(path, "POST", {
-                    ...fields,
-                    provider,
-                    ...(key ? { api_key: key } : {}),
-                });
-            close();
-            return "Configuration saved.";
-        });
-    }
-
-    function check(form: HTMLFormElement | null) {
-        if (!form) return;
-        const key = new FormData(form).get("api_key");
-        if (!existing && provider === "openrouter" && !key) {
-            form.reportValidity();
-            return;
-        }
-        run(async () => {
-            await llm("test-connection", "POST", {
-                provider,
-                ...(existing
-                    ? { configuration_id: existing.id }
-                    : key
-                      ? { api_key: key }
-                      : {}),
-            });
-            return provider === "mock"
-                ? "Mock provider ready."
-                : "OpenRouter key authenticated. Model access is checked when you send a chat.";
-        });
-    }
-
-    return (
-        <form
-            className="grid gap-3 rounded-surface border p-4"
-            onSubmit={submit}
-        >
-            <label className="grid gap-1 text-sm">
-                Name
-                <Input
-                    name="name"
-                    defaultValue={existing?.name}
-                    required
-                    maxLength={120}
-                />
-            </label>
-            <label className="grid gap-1 text-sm">
-                Description
-                <Input
-                    name="description"
-                    defaultValue={existing?.description ?? ""}
-                    maxLength={1000}
-                />
-            </label>
-            <label className="grid gap-1 text-sm">
-                Provider
-                <select
-                    className={selectClass}
-                    value={provider}
-                    disabled={Boolean(existing)}
-                    onChange={(event) => {
-                        setProvider(event.target.value as Provider);
-                        setModelId("");
-                    }}
-                >
-                    {providers.map((option) => (
-                        <option key={option} value={option}>
-                            {providerName[option]}
-                        </option>
-                    ))}
-                </select>
-            </label>
-            {provider === "openrouter" && (
-                <>
-                    {!existing && (
-                        <label className="grid gap-1 text-sm">
-                            API key
-                            <Input
-                                name="api_key"
-                                type="password"
-                                autoComplete="off"
-                                required
-                                maxLength={512}
-                            />
-                        </label>
-                    )}
-                    {catalog.models.length > 0 && (
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                checked={manual}
-                                onChange={(event) =>
-                                    setManual(event.target.checked)
-                                }
-                            />
-                            Enter a model ID manually
-                        </label>
-                    )}
-                    {manualEntry ? (
-                        <label className="grid gap-1 text-sm">
-                            Model ID
-                            <Input
-                                value={modelId}
-                                onChange={(event) =>
-                                    setModelId(event.target.value)
-                                }
-                                required
-                                maxLength={255}
-                            />
-                        </label>
-                    ) : (
-                        <>
-                            <label className="grid gap-1 text-sm">
-                                Search models
-                                <Input
-                                    value={search}
-                                    onChange={(event) =>
-                                        setSearch(event.target.value)
-                                    }
-                                />
-                            </label>
-                            <label className="grid gap-1 text-sm">
-                                Model
-                                <select
-                                    className={selectClass}
-                                    value={modelId}
-                                    onChange={(event) =>
-                                        setModelId(event.target.value)
-                                    }
-                                    required
-                                >
-                                    <option value="">Select a model</option>
-                                    {selected &&
-                                        !matches.includes(selected) && (
-                                            <option value={selected.id}>
-                                                {selected.name}
-                                            </option>
-                                        )}
-                                    {matches.map((model) => (
-                                        <option key={model.id} value={model.id}>
-                                            {model.name} ({model.id})
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                        </>
-                    )}
-                    <ModelDetails
-                        model={selected}
-                        freshness={catalog.freshness}
-                    />
-                    <div key={modelId} className="grid gap-3 sm:grid-cols-2">
-                        {selected?.temperature === true && (
-                            <label className="grid gap-1 text-sm">
-                                Temperature
-                                <Input
-                                    name="temperature"
-                                    type="number"
-                                    min="0"
-                                    max="2"
-                                    step="any"
-                                    defaultValue={
-                                        existing?.model === modelId
-                                            ? (existing.parameters
-                                                  .temperature ?? "")
-                                            : ""
-                                    }
-                                />
-                            </label>
-                        )}
-                        <label className="grid gap-1 text-sm">
-                            Maximum output tokens
-                            <Input
-                                name="max_output_tokens"
-                                type="number"
-                                min="1"
-                                max={selected?.max_output_tokens ?? 2_000_000}
-                                defaultValue={
-                                    existing?.model === modelId
-                                        ? (existing.parameters
-                                              .max_output_tokens ?? "")
-                                        : ""
-                                }
-                            />
-                        </label>
-                    </div>
-                </>
-            )}
-            <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={busy}>
-                    Save
-                </Button>
-                <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={(event) => check(event.currentTarget.form)}
-                >
-                    Test connection
-                </Button>
-                <Button type="button" variant="ghost" onClick={close}>
-                    Cancel
-                </Button>
-            </div>
-        </form>
-    );
-}
+const cardMotion =
+    "motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:scale-[1.02]";
 
 export function LLMConfigurations() {
     const [configs, setConfigs] = useState<LLMConfiguration[] | null>(null);
     const [active, setActive] = useState<ActiveConfiguration | null>(null);
     const [providers, setProviders] = useState<Provider[]>([]);
     const [catalog, setCatalog] = useState<Catalog>(unavailable);
-    const [editor, setEditor] = useState<"new" | LLMConfiguration | null>(null);
-    const [replacing, setReplacing] = useState<string | null>(null);
-    const [deleting, setDeleting] = useState<string | null>(null);
+    const [editor, setEditor] = useState<{
+        configuration: LLMConfiguration | null;
+        opener: HTMLElement;
+        keyNotice?: string;
+    } | null>(null);
+    const addCard = useRef<HTMLButtonElement>(null);
+    const [action, setAction] = useState<ConfigurationAction | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -403,207 +101,248 @@ export function LLMConfigurations() {
             .finally(() => setBusy(false));
     }
 
+    async function finishSave(saved: LLMConfiguration) {
+        setError("");
+        setNotice("");
+        try {
+            await refresh();
+        } catch {
+            setConfigs((items) =>
+                items?.some((item) => item.id === saved.id)
+                    ? items.map((item) => (item.id === saved.id ? saved : item))
+                    : [...(items ?? []), saved]
+            );
+            setError("Configuration saved, but the list could not refresh.");
+            setEditor(null);
+            return;
+        }
+        setNotice("Configuration saved.");
+        setEditor(null);
+    }
+
+    async function finishAction(completed: ConfigurationAction) {
+        const deleted = completed.kind === "delete";
+        const message = deleted
+            ? "Configuration deleted."
+            : "API key replaced.";
+        setError("");
+        setNotice("");
+        try {
+            await refresh();
+            setNotice(message);
+        } catch {
+            if (deleted) {
+                setConfigs(
+                    (items) =>
+                        items?.filter(
+                            (item) => item.id !== completed.configuration.id
+                        ) ?? null
+                );
+            }
+            setError(message + " The list could not refresh.");
+        }
+        setAction(null);
+        if (deleted) {
+            setEditor(null);
+            requestAnimationFrame(() => addCard.current?.focus());
+        } else {
+            setEditor(
+                (current) => current && { ...current, keyNotice: message }
+            );
+        }
+    }
+
     function setSelection(configurationId: string | null) {
         run(async () => {
             await llm("active", "PUT", { configuration_id: configurationId });
             return configurationId
                 ? "Configuration activated."
-                : "Active configuration cleared.";
+                : "Configuration deactivated.";
         });
     }
 
     return (
-        <Card id="llm-configurations">
-            <CardHeader>
-                <CardTitle>Saved configurations</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-                {error && (
-                    <p role="alert" className="text-sm text-destructive">
-                        {error}
-                    </p>
-                )}
-                {notice && (
-                    <p role="status" className="text-sm">
-                        {notice}
-                    </p>
-                )}
-                {blocked && (
-                    <p className="text-sm text-muted-foreground">
-                        Wait for your chat response to finish before switching.
-                    </p>
-                )}
-                {configs === null && !error && (
-                    <p className="text-sm text-muted-foreground">
-                        Loading configurations…
-                    </p>
-                )}
-                {configs?.length === 0 && (
-                    <p className="text-sm text-muted-foreground">
-                        No saved configurations.
-                    </p>
-                )}
+        <div id="llm-configurations" className="space-y-4">
+            {error && (
+                <p role="alert" className="text-sm text-destructive">
+                    {error}
+                </p>
+            )}
+            {notice && (
+                <p role="status" className="text-sm">
+                    {notice}
+                </p>
+            )}
+            {blocked && (
+                <p className="text-sm text-muted-foreground">
+                    Wait for your chat response to finish before switching.
+                </p>
+            )}
+            {configs === null && !error && (
+                <p className="text-sm text-muted-foreground">
+                    Loading configurations…
+                </p>
+            )}
+            {configs?.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                    No saved configurations.
+                </p>
+            )}
+            <ul
+                role="list"
+                className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4"
+            >
+                <li className="min-w-0">
+                    <Button
+                        ref={addCard}
+                        type="button"
+                        variant="outline"
+                        aria-haspopup="dialog"
+                        className={cn(
+                            "h-full min-h-52 w-full flex-col gap-3 rounded-surface border-dashed border-input/70 px-4 py-5 text-center hover:border-ring",
+                            cardMotion
+                        )}
+                        disabled={busy || !providers.length}
+                        onClick={(event) =>
+                            setEditor({
+                                configuration: null,
+                                opener: event.currentTarget,
+                            })
+                        }
+                    >
+                        <Plus aria-hidden="true" className="size-6" />
+                        Add New Configuration
+                    </Button>
+                </li>
                 {configs?.map((item) => {
                     const selected = active?.configuration?.id === item.id;
                     return (
-                        <div
-                            key={item.id}
-                            className="space-y-2 rounded-surface border p-3"
-                        >
-                            <p className="text-sm font-medium">
-                                {item.name}
-                                {selected && " · Active"}
-                            </p>
-                            <p className="text-sm break-all text-muted-foreground">
-                                {providerName[item.provider]} · {item.model}
-                            </p>
-                            {item.description && (
-                                <p className="text-sm text-muted-foreground">
-                                    {item.description}
-                                </p>
-                            )}
-                            <div className="flex flex-wrap gap-2">
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={
-                                        busy || blocked || active === null
-                                    }
-                                    onClick={() =>
-                                        setSelection(selected ? null : item.id)
-                                    }
-                                >
-                                    {selected ? "Clear" : "Activate"}
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={() => setEditor(item)}
-                                >
-                                    Edit
-                                </Button>
-                                {item.has_credential && (
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        disabled={busy}
-                                        onClick={() => setReplacing(item.id)}
-                                    >
-                                        Replace key
-                                    </Button>
+                        <li key={item.id} className="min-w-0">
+                            <Card
+                                className={cn(
+                                    "relative flex h-full min-h-52 flex-col gap-4 p-4 sm:p-5",
+                                    cardMotion
                                 )}
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={busy || selected}
-                                    onClick={() => setDeleting(item.id)}
-                                >
-                                    Delete
-                                </Button>
-                            </div>
-                            {replacing === item.id && (
-                                <form
-                                    className="flex flex-wrap items-end gap-2"
-                                    onSubmit={(event) => {
-                                        event.preventDefault();
-                                        const key = new FormData(
-                                            event.currentTarget
-                                        ).get("api_key");
-                                        run(async () => {
-                                            await llm(
-                                                "configurations/" +
-                                                    item.id +
-                                                    "/credential",
-                                                "PUT",
-                                                { api_key: key }
-                                            );
-                                            setReplacing(null);
-                                            return "API key replaced.";
-                                        });
-                                    }}
-                                >
-                                    <label className="grid gap-1 text-sm">
-                                        New API key
-                                        <Input
-                                            name="api_key"
-                                            type="password"
-                                            autoComplete="off"
-                                            maxLength={512}
-                                            required
-                                        />
-                                    </label>
-                                    <Button
-                                        size="sm"
-                                        type="submit"
-                                        disabled={busy}
-                                    >
-                                        Save key
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        type="button"
-                                        variant="ghost"
-                                        onClick={() => setReplacing(null)}
-                                    >
-                                        Cancel
-                                    </Button>
-                                </form>
-                            )}
-                            {deleting === item.id && (
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <p className="text-sm">
-                                        Delete {item.name}?
+                            >
+                                <button
+                                    type="button"
+                                    aria-label={`Edit ${item.name}`}
+                                    aria-haspopup="dialog"
+                                    className="absolute inset-0 z-10 cursor-pointer rounded-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
+                                    disabled={busy}
+                                    onClick={(event) =>
+                                        setEditor({
+                                            configuration: item,
+                                            opener: event.currentTarget,
+                                        })
+                                    }
+                                />
+                                <div className="space-y-2">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <h2 className="min-w-0 pt-1 font-semibold wrap-anywhere">
+                                            {item.name}
+                                        </h2>
+                                        <div className="-mt-2 -mr-2 flex shrink-0 items-center gap-1">
+                                            {selected && (
+                                                <span className="rounded-full bg-success-surface px-2 py-0.5 text-xs font-medium text-success">
+                                                    Active
+                                                </span>
+                                            )}
+                                            <ConfigurationDeleteButton
+                                                name={item.name}
+                                                active={selected}
+                                                disabled={busy}
+                                                className="relative z-20"
+                                                onClick={(event) =>
+                                                    setAction({
+                                                        kind: "delete",
+                                                        configuration: item,
+                                                        opener: event.currentTarget,
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                    </div>
+                                    <p className="text-sm text-muted-foreground">
+                                        <span className="block font-medium">
+                                            {providerName[item.provider]}
+                                        </span>
+                                        <span className="block wrap-anywhere">
+                                            {item.model}
+                                        </span>
                                     </p>
+                                    {item.description && (
+                                        <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
+                                            {item.description}
+                                        </p>
+                                    )}
+                                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+                                        {item.parameters?.temperature !=
+                                            null && (
+                                            <span>
+                                                Temperature{" "}
+                                                {item.parameters.temperature}
+                                            </span>
+                                        )}
+                                        {item.parameters?.max_output_tokens !=
+                                            null && (
+                                            <span>
+                                                Max output{" "}
+                                                {item.parameters.max_output_tokens.toLocaleString()}{" "}
+                                                tokens
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="mt-auto border-t pt-3">
                                     <Button
+                                        type="button"
                                         size="sm"
-                                        variant="destructive"
-                                        disabled={busy || selected}
+                                        variant="outline"
+                                        className="relative z-20 w-full disabled:pointer-events-auto"
+                                        disabled={
+                                            busy || blocked || active === null
+                                        }
                                         onClick={() =>
-                                            run(async () => {
-                                                await llm(
-                                                    "configurations/" + item.id,
-                                                    "DELETE"
-                                                );
-                                                setDeleting(null);
-                                                return "Configuration deleted.";
-                                            })
+                                            setSelection(
+                                                selected ? null : item.id
+                                            )
                                         }
                                     >
-                                        Delete configuration
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() => setDeleting(null)}
-                                    >
-                                        Cancel
+                                        {selected ? "Deactivate" : "Activate"}
                                     </Button>
                                 </div>
-                            )}
-                        </div>
+                            </Card>
+                        </li>
                     );
                 })}
-                {editor ? (
-                    <ConfigurationForm
-                        key={editor === "new" ? "new" : editor.id}
-                        existing={editor === "new" ? null : editor}
-                        providers={providers}
-                        catalog={catalog}
-                        busy={busy}
-                        run={run}
-                        close={() => setEditor(null)}
-                    />
-                ) : (
-                    <Button
-                        type="button"
-                        disabled={busy || !providers.length}
-                        onClick={() => setEditor("new")}
-                    >
-                        New configuration
-                    </Button>
-                )}
-            </CardContent>
-        </Card>
+            </ul>
+            {editor && (
+                <ConfigurationDialog
+                    existing={editor.configuration}
+                    opener={editor.opener}
+                    providers={providers}
+                    catalog={catalog}
+                    active={Boolean(
+                        editor.configuration &&
+                        active?.configuration?.id === editor.configuration.id
+                    )}
+                    keyNotice={editor.keyNotice}
+                    onAction={setAction}
+                    onSaved={finishSave}
+                    onDismiss={() => setEditor(null)}
+                />
+            )}
+            {action && (
+                <ConfigurationActionDialog
+                    action={action}
+                    active={
+                        active?.configuration?.id === action.configuration.id
+                    }
+                    onCompleted={() => finishAction(action)}
+                    onDismiss={() => setAction(null)}
+                />
+            )}
+        </div>
     );
 }

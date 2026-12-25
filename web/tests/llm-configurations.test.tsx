@@ -1,15 +1,27 @@
 // @vitest-environment jsdom
 
 import {
+    act,
     cleanup,
     fireEvent,
     render,
     screen,
     waitFor,
+    within,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { LLMConfigurations } from "@/app/dashboard/settings/llm-configurations";
 import type { ActiveConfiguration, LLMConfiguration } from "@/lib/llm-client";
+
+// jsdom exposes the dialog element without implementing modal methods.
+Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+        this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+        this.open = false;
+    },
+});
 
 afterEach(() => {
     cleanup();
@@ -66,12 +78,16 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
         expect(
             (
                 screen.getByRole("button", {
-                    name: "New configuration",
+                    name: "Add New Configuration",
                 }) as HTMLButtonElement
             ).disabled
         ).toBe(false)
     );
-    fireEvent.click(screen.getByRole("button", { name: "New configuration" }));
+    const add = screen.getByRole("button", { name: "Add New Configuration" });
+    expect(screen.getByText("No saved configurations.")).toBeDefined();
+    fireEvent.click(add);
+    const dialog = screen.getByRole("dialog", { name: "Create configuration" });
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("Name"));
     fireEvent.change(screen.getByLabelText("Name"), {
         target: { value: "My model" },
     });
@@ -83,15 +99,34 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
     });
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
     await screen.findByText(/key authenticated/);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const activate = await screen.findByRole("button", { name: "Activate" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(add);
     expect(active.configuration).toBeNull();
     fireEvent.click(activate);
-    await screen.findByText("My model · Active");
+    await screen.findByText("Active");
     expect(active.configuration?.model).toBe("vendor/manual");
+    const [firstCard] = screen.getAllByRole("listitem");
+    expect(
+        within(firstCard).getByRole("button", { name: "Add New Configuration" })
+    ).toBe(add);
+    expect(
+        screen.getByRole<HTMLButtonElement>("button", {
+            name: "Delete My model",
+        }).disabled
+    ).toBe(true);
+    const deactivate = screen.getByRole("button", { name: "Deactivate" });
+    await waitFor(() =>
+        expect((deactivate as HTMLButtonElement).disabled).toBe(false)
+    );
+    fireEvent.click(deactivate);
+    await screen.findByText("Configuration deactivated.");
+    await waitFor(() => expect(screen.queryByText("Active")).toBeNull());
+    expect(active.configuration).toBeNull();
 });
 
-test("disables activation and clearing when the server reports a pending run", async () => {
+test("disables activation and deactivation when the server reports a pending run", async () => {
     const first = {
         id: "one",
         name: "First",
@@ -117,11 +152,222 @@ test("disables activation and clearing when the server reports a pending run", a
     render(<LLMConfigurations />);
     await screen.findByText(/Wait for your chat response/);
     expect(
-        (screen.getByRole("button", { name: "Clear" }) as HTMLButtonElement)
-            .disabled
+        (
+            screen.getByRole("button", {
+                name: "Deactivate",
+            }) as HTMLButtonElement
+        ).disabled
     ).toBe(true);
     expect(
         (screen.getByRole("button", { name: "Activate" }) as HTMLButtonElement)
             .disabled
     ).toBe(true);
+});
+
+test("cancels the editor and keeps a failed create open for retry", async () => {
+    let respond!: (response: Response) => void;
+    const fetcher = vi.fn(async (path: string, request?: RequestInit) => {
+        if (path.endsWith("/providers")) return Response.json(["mock"]);
+        if (path.endsWith("/models/openrouter"))
+            return Response.json({ models: [], freshness: "unavailable" });
+        if (path.endsWith("/active"))
+            return Response.json({
+                configuration: null,
+                switching_blocked: false,
+            });
+        if (request?.method === "POST")
+            return new Promise<Response>((resolve) => {
+                respond = resolve;
+            });
+        return Response.json([]);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<LLMConfigurations />);
+    await screen.findByText("No saved configurations.");
+    const add = screen.getByRole("button", { name: "Add New Configuration" });
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(add);
+
+    fireEvent.click(add);
+    const dialog = screen.getByRole("dialog");
+    const name = within(dialog).getByLabelText<HTMLInputElement>("Name");
+    const create = within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "Create",
+    });
+    fireEvent.click(create);
+    expect(name.validity.valueMissing).toBe(true);
+    expect(
+        fetcher.mock.calls.some(([, request]) => request?.method === "POST")
+    ).toBe(false);
+    fireEvent.change(name, { target: { value: "Retry me" } });
+    fireEvent.click(create);
+    expect(create.disabled).toBe(true);
+    expect(within(dialog).getByRole("status").textContent).toBe(
+        "Saving configuration…"
+    );
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(dialog.isConnected).toBe(true);
+
+    await act(async () =>
+        respond(Response.json({ detail: "Save failed." }, { status: 422 }))
+    );
+    expect(within(dialog).getByRole("alert").textContent).toBe("Save failed.");
+    expect(name.value).toBe("Retry me");
+    expect(create.disabled).toBe(false);
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(add);
+});
+
+test("edits with the saved version and closes when the post-save refresh fails", async () => {
+    const configuration: LLMConfiguration = {
+        id: "saved",
+        name: "Original",
+        description: null,
+        provider: "openrouter",
+        model: "vendor/manual",
+        parameters: { temperature: 0, max_output_tokens: 1024 },
+        has_credential: true,
+        version: 2,
+    };
+    let patched = false;
+    vi.stubGlobal(
+        "fetch",
+        vi.fn(async (path: string, request?: RequestInit) => {
+            if (path.endsWith("/providers"))
+                return Response.json(["openrouter"]);
+            if (path.endsWith("/models/openrouter"))
+                return Response.json({ models: [], freshness: "unavailable" });
+            if (path.endsWith("/active"))
+                return Response.json({
+                    configuration: null,
+                    switching_blocked: false,
+                });
+            if (request?.method === "PATCH") {
+                expect(path).toContain("/configurations/saved");
+                expect(JSON.parse(String(request.body))).toEqual({
+                    name: "Edited",
+                    description: null,
+                    model: "vendor/manual",
+                    parameters: configuration.parameters,
+                    version: 2,
+                });
+                patched = true;
+                return Response.json({
+                    ...configuration,
+                    name: "Edited",
+                    version: 3,
+                });
+            }
+            return patched
+                ? new Response(null, { status: 503 })
+                : Response.json([configuration]);
+        })
+    );
+    render(<LLMConfigurations />);
+    const edit = await screen.findByRole("button", { name: "Edit Original" });
+    expect(screen.getByText("Temperature 0")).toBeDefined();
+    fireEvent.click(edit);
+    const dialog = screen.getByRole("dialog", { name: "Edit configuration" });
+    expect(within(dialog).queryByLabelText("API key")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+        target: { value: "Edited" },
+    });
+    fireEvent.click(
+        within(dialog).getByRole("button", { name: "Save changes" })
+    );
+    await screen.findByRole("heading", { name: "Edited" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(edit);
+    expect(screen.getByRole("alert").textContent).toMatch(
+        /saved.*could not refresh/
+    );
+});
+
+test("deletes from either trash icon and keeps editor changes when confirmation is cancelled", async () => {
+    const configuration: LLMConfiguration = {
+        id: "saved",
+        name: "Work",
+        description: null,
+        provider: "openrouter",
+        model: "vendor/manual",
+        parameters: { temperature: null, max_output_tokens: null },
+        has_credential: true,
+        version: 1,
+    };
+    let deleted = false;
+    const fetcher = vi.fn(async (path: string, request?: RequestInit) => {
+        if (path.endsWith("/providers")) return Response.json(["openrouter"]);
+        if (path.endsWith("/models/openrouter"))
+            return Response.json({ models: [], freshness: "unavailable" });
+        if (path.endsWith("/active"))
+            return Response.json({
+                configuration: null,
+                switching_blocked: false,
+            });
+        if (request?.method === "DELETE") {
+            expect(path).toBe("/api/llm/configurations/saved");
+            deleted = true;
+            return new Response(null, { status: 204 });
+        }
+        if (path.endsWith("/saved/credential")) {
+            expect(request?.method).toBe("PUT");
+            expect(JSON.parse(String(request?.body))).toEqual({
+                api_key: "replacement-fixture",
+            });
+            return Response.json(configuration);
+        }
+        return Response.json(deleted ? [] : [configuration]);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<LLMConfigurations />);
+    const trash = await screen.findByRole("button", { name: "Delete Work" });
+    expect(screen.queryByRole("button", { name: "Replace key" })).toBeNull();
+    fireEvent.click(trash);
+    const confirmation = () =>
+        within(screen.getByRole("dialog", { name: "Delete configuration?" }));
+    expect(
+        screen.queryByRole("dialog", { name: "Edit configuration" })
+    ).toBeNull();
+    fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(trash);
+    expect(deleted).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Work" }));
+    const editor = within(
+        screen.getByRole("dialog", { name: "Edit configuration" })
+    );
+    const name = editor.getByLabelText<HTMLInputElement>("Name");
+    fireEvent.change(name, { target: { value: "Unsaved name" } });
+    const editorTrash = editor.getByRole("button", { name: "Delete Work" });
+    fireEvent.click(editorTrash);
+    fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(editorTrash);
+    expect(name.value).toBe("Unsaved name");
+
+    fireEvent.click(editor.getByRole("button", { name: "Replace key" }));
+    const replacement = within(
+        screen.getByRole("dialog", { name: "Replace API key" })
+    );
+    fireEvent.change(replacement.getByLabelText("New API key"), {
+        target: { value: "replacement-fixture" },
+    });
+    fireEvent.click(replacement.getByRole("button", { name: "Save key" }));
+    await editor.findByText("API key replaced.");
+    expect(name.value).toBe("Unsaved name");
+
+    fireEvent.click(editorTrash);
+    fireEvent.click(
+        confirmation().getByRole("button", { name: "Delete configuration" })
+    );
+    await screen.findByText("No saved configurations.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(deleted).toBe(true);
+    await waitFor(() =>
+        expect(document.activeElement).toBe(
+            screen.getByRole("button", { name: "Add New Configuration" })
+        )
+    );
 });

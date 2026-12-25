@@ -10,6 +10,7 @@ import httpx
 from pydantic import SecretStr
 
 from src.api.models.llm_model import InferenceParameters
+from src.llm.credentials import PostgresCredentialStore
 from src.llm.metadata import ModelMetadataResolver, parse_catalog
 from src.llm.openrouter import OpenRouterProvider
 from src.llm.openrouter import test_connection as check_connection
@@ -74,6 +75,20 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(report.freshness, "unavailable")
         self.assertIsNone(report.retrieved_at)
         self.assertIsNone(report.model)
+
+
+class CredentialStoreTests(unittest.TestCase):
+    def test_create_reports_unconfigured_storage_before_writing(self) -> None:
+        for encryption_key in (None, SecretStr("invalid!"), SecretStr("dGVzdA==")):
+            with self.subTest(encryption_key=encryption_key):
+                db = Mock()
+                store = PostgresCredentialStore(db, Mock(LLM_CREDENTIAL_KEY=encryption_key))
+                with self.assertRaises(ProviderError) as caught:
+                    store.create("owner", "OpenRouter", "openrouter", SecretStr("fixture-token"))
+                self.assertEqual(caught.exception.status_code, 503)
+                self.assertEqual(caught.exception.extensions["code"], "credential_unavailable")
+                self.assertIn("API key storage is not configured", caught.exception.detail)
+                db.add.assert_not_called()
 
 
 class OpenRouterTests(unittest.IsolatedAsyncioTestCase):

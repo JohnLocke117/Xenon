@@ -29,6 +29,8 @@
     --color-input: var(--input);
     --color-ring: var(--ring);
     --color-destructive: var(--destructive);
+    --color-success: var(--success);
+    --color-success-surface: var(--success-surface);
     --radius-control: var(--xenon-control-radius);
     --radius-surface: var(--xenon-surface-radius);
     --radius-panel: var(--xenon-panel-radius);
