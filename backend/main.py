@@ -17,6 +17,7 @@ from src.api.internal.routers.auth import router as auth_router
 from src.api.internal.routers.pats import router as pats_router
 from src.api.public.deps import get_principal
 from src.api.public.routers.chat import router as chat_router
+from src.api.public.routers.llm import router as llm_router
 from src.api.public.routers.system import router as system_router
 from src.api.public.routers.users import router as users_router
 from src.config.settings import settings
@@ -79,6 +80,7 @@ business_router.include_router(system_router)
 business_router.include_router(users_router)
 app.include_router(business_router)
 app.include_router(chat_router)
+app.include_router(llm_router)
 
 
 def main() -> None:

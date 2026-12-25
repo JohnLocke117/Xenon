@@ -1,5 +1,6 @@
 import { profile } from "@/lib/backend";
 import { config } from "@/lib/config";
+import { ActiveLLM } from "./active-llm";
 import { Chat } from "./chat";
 import { Activity } from "./activity";
 
@@ -16,6 +17,7 @@ export default async function DashboardPage({
                 deadline={deadline}
                 interval={config().auth.activity_seconds * 1000}
             />
+            <ActiveLLM />
             <Chat
                 initialChatId={typeof selected === "string" ? selected : null}
             />

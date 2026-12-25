@@ -135,3 +135,26 @@ export async function chatRequest(operation: ChatOperation) {
     if (response.status === 401) await revoke(id);
     return response;
 }
+
+export async function llmRequest(
+    path: string,
+    method: string,
+    body: string | undefined,
+    signal: AbortSignal
+) {
+    const id = await sessionId();
+    const session = id && (await resolveSession(id, "access"));
+    if (!session) return new Response(null, { status: 401 });
+    const response = await request(
+        session.access,
+        "/api/v1/llm/" + path,
+        method,
+        body,
+        AbortSignal.any([
+            signal,
+            AbortSignal.timeout(config().web.timeout_seconds * 1000),
+        ])
+    );
+    if (response.status === 401) await revoke(id);
+    return response;
+}

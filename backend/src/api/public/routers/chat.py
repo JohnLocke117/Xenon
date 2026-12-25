@@ -263,12 +263,12 @@ def create_run(
     idempotency_key: Annotated[str, Header(pattern=r"^[a-zA-Z0-9_.:-]{1,200}$")],
 ) -> RunView | GenerationResponse:
     """Persist a turn, then stream it or return its previously accepted run."""
-    run, is_new = admit_turn(
-        db, principal.user_id, chat_key(chat_id), body, idempotency_key, settings.llm
+    run, configuration = admit_turn(
+        db, principal.user_id, chat_key(chat_id), body, idempotency_key, settings
     )
     db.commit()
-    if is_new:
-        return GenerationResponse(stream_run(run, settings.llm))
+    if configuration is not None:
+        return GenerationResponse(stream_run(run, settings.llm, configuration))
     response.headers["Cache-Control"] = "no-store"
     return run
 

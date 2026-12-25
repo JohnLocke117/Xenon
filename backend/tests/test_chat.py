@@ -7,11 +7,12 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from src.config.llm import LLMSettings
+from src.api.models.llm_model import InferenceParameters
+from src.config.llm import LLMSettings, MockSettings
 from src.db.resource_id import format_resource_id, new_resource_id, parse_resource_id
 from src.llm.mock import MockProvider
 from src.llm.provider import ChatRequest, Delta, Done, Message
-from src.llm.service import load_provider, snapshot_provider
+from src.llm.service import ProviderConfiguration, load_provider
 
 with patch.dict(
     os.environ,
@@ -19,7 +20,6 @@ with patch.dict(
         "DB_PASSWORD": "fixture",
         "BFF_SERVICE_TOKEN": "b" * 40,
         "KEYCLOAK_MANAGEMENT_CLIENT_SECRET": "k" * 40,
-        "LLM_PROVIDER": "disabled",
     },
 ):
     from main import app
@@ -54,16 +54,9 @@ class ChatRouteTests(unittest.TestCase):
 class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
     """Verify independent generation and cancellation without waiting on timers."""
 
-    def test_provider_environment(self) -> None:
-        """Read the provider choice from the process environment."""
-        with patch.dict(os.environ, {"LLM_PROVIDER": "mock"}, clear=True):
-            config = snapshot_provider(LLMSettings())
-        self.assertIsInstance(load_provider(config.provider, config.settings), MockProvider)
-
     async def test_concurrent_generation_and_configured_delays(self) -> None:
         """Keep random jitter and stream state local to each request."""
         settings = LLMSettings(
-            llm_provider="mock",
             mock_llm_fixture="short",
             mock_llm_response_chars=6,
             mock_llm_chunk_size=3,
@@ -72,8 +65,15 @@ class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
             mock_llm_jitter_ms=3,
             mock_llm_seed=42,
         )
-        config = snapshot_provider(settings)
-        provider = load_provider(config.provider, config.settings)
+        config = ProviderConfiguration(
+            id=new_resource_id(),
+            version=1,
+            provider="mock",
+            model="mock",
+            parameters=InferenceParameters(),
+            mock_settings=MockSettings.model_validate(settings.model_dump()),
+        )
+        provider = load_provider(config)
         body = ChatRequest(messages=[Message(role="user", content="hi")])
 
         async def generate() -> list[str]:

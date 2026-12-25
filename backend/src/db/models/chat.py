@@ -1,6 +1,7 @@
 """Persist personal chat resources, their message trees, and generation attempts."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -138,6 +139,10 @@ class GenerationRun(Timestamps, Base):
     output_message_id: Mapped[UUID] = mapped_column(unique=True)
     provider: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(255))
+    configuration_id: Mapped[UUID | None]
+    configuration_version: Mapped[int | None]
+    credential_version: Mapped[int | None]
+    actual_model: Mapped[str | None] = mapped_column(String(255))
     effective_config: Mapped[dict[str, object]] = mapped_column(JSONB)
     context_message_ids: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     status: Mapped[RunStatus] = mapped_column(String(16))
@@ -145,7 +150,7 @@ class GenerationRun(Timestamps, Base):
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     simulated_usage: Mapped[bool | None]
-    cost_usd: Mapped[float | None] = mapped_column(Numeric(20, 10, asdecimal=False))
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 10))
     elapsed_ms: Mapped[float | None]
     first_chunk_ms: Mapped[float | None]
     problem: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))

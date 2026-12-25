@@ -892,7 +892,9 @@ dependencies = [
     { name = "alembic" },
     { name = "anyio" },
     { name = "colorlog" },
+    { name = "cryptography" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "psycopg2", marker = "sys_platform != 'darwin'" },
     { name = "psycopg2-binary", marker = "sys_platform == 'darwin'" },
     { name = "pydantic-settings" },
@@ -905,7 +907,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "coverage" },
-    { name = "httpx" },
     { name = "mypy" },
     { name = "ruff" },
     { name = "types-pyyaml" },
@@ -916,7 +917,9 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.18.5" },
     { name = "anyio", specifier = ">=4.14.2" },
     { name = "colorlog", specifier = ">=6.12.0" },
+    { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.141.1" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "psycopg2", marker = "sys_platform != 'darwin'", specifier = ">=2.9.12" },
     { name = "psycopg2-binary", marker = "sys_platform == 'darwin'", specifier = ">=2.9.12" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
@@ -929,7 +932,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "coverage", specifier = ">=7.18.0" },
-    { name = "httpx", specifier = ">=0.29.0" },
     { name = "mypy", specifier = ">=2.3.1" },
     { name = "ruff", specifier = ">=0.16.1" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260906" },

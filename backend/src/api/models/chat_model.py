@@ -163,6 +163,10 @@ class RunView(BaseModel):
     status: RunStatus
     provider: str
     model: str
+    actual_model: str | None = None
+    configuration_id: str | None = None
+    configuration_version: int | None = None
+    credential_version: int | None = None
     cancellation_requested: bool
     finish_reason: str | None
     problem: ProblemDetail | None
@@ -186,6 +190,12 @@ class RunView(BaseModel):
             status=run.status,
             provider=run.provider,
             model=run.model,
+            actual_model=run.actual_model,
+            configuration_id=(
+                format_resource_id("llmc", run.configuration_id) if run.configuration_id else None
+            ),
+            configuration_version=run.configuration_version,
+            credential_version=run.credential_version,
             cancellation_requested=run.cancellation_requested_at is not None,
             finish_reason=run.finish_reason,
             problem=ProblemDetail.model_validate(run.problem) if run.problem is not None else None,
@@ -194,7 +204,7 @@ class RunView(BaseModel):
             input_tokens=run.input_tokens,
             output_tokens=run.output_tokens,
             simulated_usage=run.simulated_usage,
-            cost_usd=run.cost_usd,
+            cost_usd=float(run.cost_usd) if run.cost_usd is not None else None,
             elapsed_ms=run.elapsed_ms,
             first_chunk_ms=run.first_chunk_ms,
         )

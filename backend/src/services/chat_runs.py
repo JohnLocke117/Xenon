@@ -1,6 +1,5 @@
 """Commit turns and enforce durable generation state transitions."""
 
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
@@ -10,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from src.api.models.chat_model import EditRun, RegenerateRun, RunSubmission, RunView
 from src.config.llm import CONTEXT_MESSAGE_LIMIT, CONTEXT_SCAN_LIMIT, MAX_MESSAGE_CHARS, LLMSettings
+from src.config.settings import Settings
 from src.db.models.chat import ACTIVE_STATUSES, Chat, GenerationRun, Message, RunStatus
 from src.db.resource_id import format_resource_id, new_resource_id, parse_resource_id
 from src.db.session import SessionLocal
@@ -17,7 +17,7 @@ from src.exceptions.exceptions import NotFoundError
 from src.exceptions.problem_detail import ProblemDetail
 from src.llm.provider import ChatRequest, Done
 from src.llm.provider import Message as ProviderMessage
-from src.llm.service import ProviderConfiguration, snapshot_provider
+from src.llm.service import ProviderConfiguration
 from src.services.chat import (
     ChatConflict,
     ancestor_path,
@@ -28,15 +28,8 @@ from src.services.chat import (
     require_idle,
     require_selected_leaf,
 )
+from src.services.llm_configurations import ConfigurationService
 from src.services.resources import lock_active_owner
-
-
-@dataclass(frozen=True)
-class PreparedRun:
-    """Load the input and provider settings before yielding control to the provider."""
-
-    request: ChatRequest
-    configuration: ProviderConfiguration
 
 
 def turn_input(db: Session, chat: Chat, body: RunSubmission) -> UUID:
@@ -80,10 +73,10 @@ def admit_turn(
     chat_id: UUID,
     body: RunSubmission,
     key: str,
-    settings: LLMSettings,
-) -> tuple[RunView, bool]:
+    settings: Settings,
+) -> tuple[RunView, ProviderConfiguration | None]:
     """Persist a new turn or recover the original run for the same submission."""
-    lock_active_owner(db, user_id)
+    lock_active_owner(db, user_id, exclusive=True)
     chat = owned_chat(db, user_id, chat_id, lock=True)
     fingerprint = sha256(body.model_dump_json().encode()).hexdigest()
     existing = db.scalar(
@@ -94,13 +87,13 @@ def admit_turn(
     if existing is not None:
         if existing.request_fingerprint != fingerprint:
             raise ChatConflict("idempotency_conflict", "This key was used for a different request")
-        return RunView.from_row(existing), False
+        return RunView.from_row(existing), None
     if chat.archived_at is not None:
         raise ChatConflict("chat_archived", "Restore this chat before sending a message")
     require_idle(db, chat.id)
     expected = parse_resource_id("msg", body.expected_leaf_id) if body.expected_leaf_id else None
     require_selected_leaf(chat, expected)
-    provider = snapshot_provider(settings)
+    provider = ConfigurationService(db, user_id, settings).resolve()
     input_id = turn_input(db, chat, body)
     assistant = Message(
         id=new_resource_id(),
@@ -120,10 +113,13 @@ def admit_turn(
         status="pending",
         provider=provider.provider,
         model=provider.model,
-        effective_config=provider.settings,
+        effective_config=provider.public_settings(),
+        configuration_id=provider.id,
+        configuration_version=provider.version,
+        credential_version=provider.credential_version,
         idempotency_key=key,
         request_fingerprint=fingerprint,
-        lease_expires_at=now + timedelta(seconds=settings.llm_run_lease_seconds),
+        lease_expires_at=now + timedelta(seconds=settings.llm.llm_run_lease_seconds),
     )
     db.add(run)
     if isinstance(body, (EditRun, RegenerateRun)):
@@ -132,7 +128,7 @@ def admit_turn(
         extend_leaf(db, chat, assistant.id)
     chat.last_activity_at = now
     db.flush()
-    return RunView.from_row(run), True
+    return RunView.from_row(run), provider
 
 
 def owned_run(db: Session, chat_id: UUID, run_id: UUID, *, lock: bool = False) -> GenerationRun:
@@ -173,7 +169,7 @@ def lock_generation(db: Session, chat_id: UUID, run_id: UUID) -> GenerationRun |
     return run
 
 
-def prepare_run(chat_id: UUID, run_id: UUID, settings: LLMSettings) -> PreparedRun | None:
+def prepare_run(chat_id: UUID, run_id: UUID, settings: LLMSettings) -> ChatRequest | None:
     """Claim a pending attempt and save exactly which messages enter model context."""
     with SessionLocal.begin() as db:
         run = lock_generation(db, chat_id, run_id)
@@ -204,8 +200,7 @@ def prepare_run(chat_id: UUID, run_id: UUID, settings: LLMSettings) -> PreparedR
         run.status = "running"
         run.started_at = datetime.now(UTC)
         run.lease_expires_at = run.started_at + timedelta(seconds=settings.llm_run_lease_seconds)
-        configuration = ProviderConfiguration(run.provider, run.model, run.effective_config)
-        return PreparedRun(ChatRequest(messages=messages[::-1]), configuration)
+        return ChatRequest(messages=messages[::-1])
 
 
 def checkpoint(chat_id: UUID, run_id: UUID, content: str | None, lease_seconds: float) -> bool:
@@ -251,6 +246,7 @@ def finish_run(
             run.elapsed_ms = (now - run.started_at).total_seconds() * 1000
         if completion is not None:
             run.finish_reason = completion.finish_reason
+            run.actual_model = completion.actual_model
             run.input_tokens = completion.usage.input_tokens
             run.output_tokens = completion.usage.output_tokens
             run.cost_usd = completion.usage.cost_usd

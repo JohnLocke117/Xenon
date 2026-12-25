@@ -34,10 +34,8 @@ For local API TLS, mount your trusted localhost certificate chain and private ke
 
 ### Local chat generation
 
-Set `LLM_PROVIDER=mock` in `backend/.env` and restart the API. With Docker
-Compose, recreate the API container so it picks up the changed environment.
-Sign in, send a message from the dashboard, and watch the response appear in
-chunks. Click **Stop** during a response to cancel it and keep the text already
+In development, open **Settings → LLM Configurations**, create a **Mock**
+configuration, and activate it. Send a message from the dashboard to see it stream. Click **Stop** during a response to cancel it and keep the text already
 received. Chats and messages are saved in PostgreSQL, so you can reopen and
 continue a conversation. The test command also runs migration and chat integration
 tests when `XENON_CHAT_TEST_DSN` points to a disposable PostgreSQL 17 database
@@ -45,7 +43,6 @@ with the `xenon_web` role created.
 
 | Backend setting | Default | Effect |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `disabled` | Select `mock` to enable local generation. |
 | `LLM_GENERATION_TIMEOUT_SECONDS` | `180` | Limit the request-scoped generation time. |
 | `LLM_CHECKPOINT_SECONDS` | `2` | Save partial output and check for stop requests at this interval. |
 | `LLM_RUN_LEASE_SECONDS` | `30` | Allow recovery after a run stops renewing its database lease. |
@@ -58,7 +55,7 @@ with the `xenon_web` role created.
 | `MOCK_LLM_SEED` | `42` | Seed used independently for each request. |
 | `MOCK_LLM_RESPONSE_CHARS` | unset | Exact text length for a successful response. Repeats or clips the fixture as needed. |
 
-The default fixture gives a conversational reply to any prompt. Set
+Mock settings are copied into each configuration when it is created. The default fixture gives a conversational reply to any prompt. Set
 `MOCK_LLM_FIXTURE=mixed` to verify that assistant replies render Markdown as they
 stream, including highlighted code, tables, inline and display math, and Unicode.
 
@@ -68,6 +65,30 @@ Choose `empty` or `truncated` for successful edge cases. `error_before` and `rat
 configured first-chunk delay. For cancellation, use `slow_stream` with the
 `technical` fixture and click **Stop**. Set both delays and jitter to zero to
 exercise the provider without wait time.
+
+### OpenRouter setup
+
+Put a base64-encoded 32-byte encryption key in the Git-ignored `backend/.env`
+as `LLM_CREDENTIAL_KEY` and set `LLM_CREDENTIAL_KEY_VERSION` (default `v1`).
+Generate the key once per environment and store a protected backup separately
+from PostgreSQL. Reuse the same key and version when restoring the database.
+Local Compose reads `backend/.env` at container creation.
+
+For Halo, reference these variables from a backend-only Kubernetes Secret
+in the deployments repository. Allow backend HTTPS requests to `models.dev`
+and `openrouter.ai` and use HTTPS for the public web and API. Apply the backend
+migration and deploy the matched web image before offering configuration setup.
+Keep the database migration in place if application images are rolled back.
+The earlier app uses its previous inference settings and can read chat history.
+
+Sign in and add an OpenRouter configuration with an API key and a catalog model
+or exact model ID. **Test connection** authenticates the key. Save and activate
+the configuration to start a chat. Activation and clearing become available
+after the user's active runs finish or are cancelled. To smoke-test against
+OpenRouter, perform this flow with a securely supplied test key and a model
+you are authorized to use. Sending a chat can incur charges. The backend
+test suite also includes an opt-in billable smoke test enabled by both
+`XENON_OPENROUTER_TEST_API_KEY` and `XENON_OPENROUTER_TEST_MODEL`.
 
 Authenticated clients create or list conversations at `/api/v1/chats`.
 Submit a turn to `POST /api/v1/chats/{chat_id}/runs` with an `Idempotency-Key`,

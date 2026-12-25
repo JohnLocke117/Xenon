@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { loadPATPage, profile } from "@/lib/backend";
 import { config } from "@/lib/config";
 import type { XenonUser } from "@/types/xenon";
+import { LLMConfigurations } from "./llm-configurations";
 import { Activity } from "../activity";
 import { PATManager, type PATMetadata } from "../pats/pat-manager";
 
@@ -37,6 +38,7 @@ export default async function SettingsPage() {
                 Manage your profile and access to Xenon.
             </p>
             <div className="mt-8 space-y-5">
+                <LLMConfigurations />
                 <Card>
                     <CardHeader>
                         <CardTitle>Profile</CardTitle>

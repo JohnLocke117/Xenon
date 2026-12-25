@@ -94,7 +94,15 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         detail="Request Validation Failed",
         code="validation_error",
         instance=request.url.path,
-        errors=[{"loc": e["loc"], "type": e["type"]} for e in exc.errors()],
+        errors=[
+            {
+                "loc": ("body",)
+                if request.url.path.startswith("/api/v1/llm/") and e["loc"][0] == "body"
+                else e["loc"],
+                "type": e["type"],
+            }
+            for e in exc.errors()
+        ],
     )
 
     return problem_response(problem)

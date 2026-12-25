@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -23,6 +23,8 @@ class Secrets(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+    LLM_CREDENTIAL_KEY: SecretStr | None = Field(default=None, repr=False)
+    LLM_CREDENTIAL_KEY_VERSION: str = Field(default="v1", pattern=r"^[a-zA-Z0-9_-]{1,32}$")
     DB_PASSWORD: str = Field(min_length=1, repr=False)
     BFF_SERVICE_TOKEN: str = Field(min_length=32, repr=False)
     KEYCLOAK_MANAGEMENT_CLIENT_SECRET: str = Field(min_length=32, repr=False)
@@ -64,8 +66,6 @@ settings = Settings(
     secrets=Secrets(),
     llm=LLMSettings(_env_file=ROOT / "backend/.env"),
 )
-if settings.config.production and settings.llm.llm_provider == "mock":
-    raise ValueError("The mock LLM provider is disabled in production")
 
 
 def get_settings() -> Settings:

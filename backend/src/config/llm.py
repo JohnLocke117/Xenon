@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_MESSAGE_CHARS = 16_000
@@ -12,6 +12,8 @@ CONTEXT_SCAN_LIMIT = 2 * CONTEXT_MESSAGE_LIMIT
 
 class MockSettings(BaseModel):
     """Describe the non-secret settings used by the mock provider."""
+
+    model_config = ConfigDict(frozen=True)
 
     mock_llm_ttft_ms: int = Field(default=300, ge=0, le=30_000)
     mock_llm_chunk_delay_ms: int = Field(default=25, ge=0, le=5_000)
@@ -34,10 +36,10 @@ class MockSettings(BaseModel):
 
 
 class LLMSettings(BaseSettings, MockSettings):
-    """Select a provider and control the request-scoped generation lifecycle."""
+    """Set mock defaults and control the request-scoped generation lifecycle."""
 
     model_config = SettingsConfigDict(extra="ignore")
-    llm_provider: Literal["disabled", "mock"] = "disabled"
+    llm_metadata_ttl_seconds: float = Field(default=3600, gt=0)
     llm_generation_timeout_seconds: float = Field(default=180, gt=0)
     llm_checkpoint_seconds: float = Field(default=2, gt=0, le=10)
     llm_run_lease_seconds: float = Field(default=30, gt=10)
