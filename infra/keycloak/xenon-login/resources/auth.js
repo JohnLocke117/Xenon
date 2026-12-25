@@ -14,6 +14,22 @@
   formReady.href = "#xenon-auth-ready";
   formReady.setAttribute("blocking", "render");
   document.head.append(formReady);
+
+  // Keep the server-rendered link available in the footer if JavaScript is off.
+  const headerLink = new MutationObserver(() => {
+    const header = document.getElementById("kc-header");
+    const home = document.querySelector(".xenon-auth-home-link");
+    if (!header || !home) return;
+    header.append(home);
+    headerLink.disconnect();
+  });
+  headerLink.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+  document.addEventListener("DOMContentLoaded", () => headerLink.disconnect(), {
+    once: true,
+  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {

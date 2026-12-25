@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 import wallpaper from "../../../assets/images/login-dash.jpg";
 import { XenonIcon } from "@/components/xenon-icon";
 import { continueWithKeycloak } from "./actions";
@@ -13,7 +12,6 @@ export function AuthLanding({
     intent: AuthIntent;
     failed?: boolean;
 }) {
-    const signup = intent === "signup";
     return (
         <main className="xenon-auth-layout">
             <div className="relative min-w-0 bg-muted">
@@ -32,20 +30,15 @@ export function AuthLanding({
                         <XenonIcon />
                         <span className="font-semibold">Xenon</span>
                     </div>
-                    <div
-                        key={signup ? "signup" : "login"}
-                        className="xenon-auth-enter"
-                    >
+                    <div className="xenon-auth-enter">
                         <h1
                             id="auth-title"
                             className="text-3xl leading-tight font-semibold tracking-tight sm:text-4xl"
                         >
-                            {signup ? "Create your account" : "Log in to Xenon"}
+                            Log in to Xenon
                         </h1>
                         <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                            {signup
-                                ? "Create your Xenon account through Keycloak."
-                                : "Log in to continue to your workspace."}
+                            Log in to continue to your workspace.
                         </p>
                         {failed ? (
                             <p
@@ -71,17 +64,6 @@ export function AuthLanding({
                             <input type="hidden" name="intent" value={intent} />
                             <AuthSubmit />
                         </form>
-                        <p className="mt-5 text-sm text-muted-foreground">
-                            {signup
-                                ? "Already have an account?"
-                                : "New to Xenon?"}{" "}
-                            <Link
-                                href={signup ? "/" : "/?mode=signup"}
-                                className="rounded-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                            >
-                                {signup ? "Log in" : "Sign up"}
-                            </Link>
-                        </p>
                     </div>
                 </div>
             </section>

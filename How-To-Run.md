@@ -49,7 +49,7 @@ cd web
 npm run dev
 ```
 
-Next.js starts the session expiry worker. Open [Xenon](http://localhost:3000) to see the Xenon sign-in page. **Continue with Keycloak** opens the provider. Select **Sign up** first to start registration. Keycloak may take a little longer to start on the first run. Wait until [realm discovery](http://localhost:8081/realms/xenon/.well-known/openid-configuration) returns JSON before signing in.
+Next.js starts the session expiry worker. Open [Xenon](http://localhost:3000) to see the Xenon sign-in page. **Continue with Keycloak** opens the login form. Select **Sign up** on that form to start registration. Keycloak may take a little longer to start on the first run. Wait until [realm discovery](http://localhost:8081/realms/xenon/.well-known/openid-configuration) returns JSON before signing in.
 
 | Service | Local address |
 | --- | --- |

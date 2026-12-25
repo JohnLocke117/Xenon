@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 from uuid import UUID
 
 import httpx
@@ -77,13 +77,12 @@ def verify(expire: str) -> None:
     assert new.status_code == 201, new.status_code
     subject = new.headers["location"].split("/")[-1]
 
-    def open_keycloak(
-        browser: httpx.Client, landing_path: str, intent: str
-    ) -> httpx.Response:
+    def open_keycloak(browser: httpx.Client, landing_path: str) -> httpx.Response:
         landing = browser.get(ui + landing_path, follow_redirects=True)
         assert landing.status_code == 200
         assert landing.url.port == ui_url.port
         assert "Continue with Keycloak" in landing.text
+        assert "Sign up" not in landing.text
         assert 'type="password"' not in landing.text
         form = re.search(
             r'<form[^>]*id="keycloak-entry"[^>]*>(.*?)</form>', landing.text
@@ -91,23 +90,34 @@ def verify(expire: str) -> None:
         assert form is not None
         action = re.search(r'name="(\$ACTION_ID_[^"]+)"', form[1])
         assert action is not None
-        assert f'name="intent" value="{intent}"' in form[1]
+        assert 'name="intent" value="login"' in form[1]
         return browser.post(
             landing.url,
-            files={action[1]: (None, ""), "intent": (None, intent)},
+            files={action[1]: (None, ""), "intent": (None, "login")},
             headers={"Origin": ui},
             follow_redirects=True,
         )
 
     try:
         with httpx.Client(timeout=15, trust_env=False) as registration:
-            signup = open_keycloak(registration, "/signup", "signup")
+            login = open_keycloak(registration, "/signup")
+            assert 'id="kc-form-login"' in login.text
+            switch_link = re.search(
+                r'id="kc-registration".*?<a href="([^"]+)"', login.text, re.DOTALL
+            )
+            assert switch_link is not None
+            for cookie in registration.cookies.jar:
+                cookie.secure = False
+            signup = registration.get(
+                urljoin(str(login.url), html.unescape(switch_link[1])),
+                follow_redirects=True,
+            )
             assert signup.status_code == 200
             assert 'id="kc-register-form"' in signup.text
             assert "/xenon/auth.css" in signup.text
 
         assert client.get(ui + "/").status_code == 200
-        page = open_keycloak(client, "/", "login")
+        page = open_keycloak(client, "/")
         assert page.url.host == "localhost" and page.url.port == issuer_url.port, (
             page.url.path
         )

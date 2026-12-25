@@ -6,11 +6,7 @@ const nextConfig: NextConfig = {
     async redirects() {
         return [
             { source: "/login", destination: "/", permanent: false },
-            {
-                source: "/signup",
-                destination: "/?mode=signup",
-                permanent: false,
-            },
+            { source: "/signup", destination: "/", permanent: false },
         ];
     },
 };

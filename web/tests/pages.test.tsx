@@ -83,20 +83,15 @@ test("settings preserves account controls and handles token loading errors", asy
     expect(() => PATPage()).toThrow("/dashboard/settings");
 });
 
-test("the signed-out root shows login and signup actions without starting Keycloak", async () => {
+test("the signed-out root shows only the Keycloak login action", async () => {
     vi.mocked(auth).mockResolvedValue(null as never);
     const login = renderToStaticMarkup(
         await LandingPage({ searchParams: Promise.resolve({}) })
     );
     expect(login).toContain("Log in to Xenon");
     expect(login).toContain("Continue with Keycloak");
-    expect(login).toContain('href="/?mode=signup"');
+    expect(login).not.toContain("Sign up");
     expect(login).not.toContain('type="password"');
-    const signup = renderToStaticMarkup(
-        await LandingPage({ searchParams: Promise.resolve({ mode: "signup" }) })
-    );
-    expect(signup).toContain("Create your account");
-    expect(signup).toContain('name="intent" value="signup"');
     expect(signIn).not.toHaveBeenCalled();
 });
 
@@ -115,7 +110,7 @@ test("a valid session reaches the dashboard and an expired session can reauthent
 
 test.each([
     ["login", undefined],
-    ["signup", { prompt: "create" }],
+    ["signup", undefined],
     ["expired", { prompt: "login", max_age: "0" }],
     ["reauth", { prompt: "login" }],
 ])(
@@ -140,18 +135,18 @@ test.each([
 test("failed starts return to the same action panel for retry", async () => {
     vi.mocked(signIn).mockRejectedValueOnce(new Error("Unavailable"));
     const form = new FormData();
-    form.set("intent", "signup");
+    form.set("intent", "expired");
     await expect(continueWithKeycloak(form)).rejects.toThrow(
-        "/auth/error?mode=signup"
+        "/auth/error?expired=1"
     );
     const page = renderToStaticMarkup(
         <Layout>
             {await AuthError({
-                searchParams: Promise.resolve({ mode: "signup" }),
+                searchParams: Promise.resolve({ expired: "1" }),
             })}
         </Layout>
     );
     expect(page).toContain('role="alert"');
-    expect(page).toContain('name="intent" value="signup"');
+    expect(page).toContain('name="intent" value="expired"');
     expect(page).toContain("Continue with Keycloak");
 });
