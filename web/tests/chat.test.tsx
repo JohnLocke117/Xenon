@@ -103,6 +103,11 @@ function installFetch(
     const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
         const reply = await endpoint(path, options);
         if (reply) return reply;
+        if (path === "/api/llm/active")
+            return Response.json({
+                configuration: null,
+                switching_blocked: false,
+            });
         if (path.startsWith("/api/chats?"))
             return Response.json({ items: chats, next_cursor: null });
         if (path === "/api/chats/" + id) return Response.json(saved);
@@ -149,6 +154,11 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
         output.send("delta", { text: "Saved partial" });
     });
     await screen.findByText("Saved partial");
+    fireEvent.click(screen.getByRole("button", { name: "Hide conversations" }));
+    expect(
+        screen.queryByRole("complementary", { name: "Saved conversations" })
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show conversations" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await screen.findByText("Stopping response…");
     persisted = [
@@ -172,6 +182,68 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
     app.unmount();
     render(<Chat initialChatId={id} />);
     await screen.findByText("Saved partial");
+});
+
+test("switches the account model from the composer and keeps the draft through an activation conflict", async () => {
+    const first = {
+        id: "first",
+        name: "First",
+        provider: "mock",
+        model: "mock",
+    };
+    const second = { ...first, id: "second", name: "Second" };
+    let configuration = first;
+    let blocked = false;
+    let conflict = true;
+    const fetcher = installFetch((path, options) => {
+        if (path === "/api/llm/configurations")
+            return Response.json([first, second]);
+        if (path !== "/api/llm/active") return;
+        if (options?.method === "PUT") {
+            expect(JSON.parse(String(options.body))).toEqual({
+                configuration_id: second.id,
+            });
+            if (conflict) {
+                blocked = true;
+                return Response.json(
+                    { detail: "Wait for the active response." },
+                    { status: 409 }
+                );
+            }
+            configuration = second;
+        }
+        return Response.json({ configuration, switching_blocked: blocked });
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("heading", { name: saved.title });
+    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Message Xenon",
+    });
+    const picker = screen.getByRole("button", { name: "Choose model" });
+    fireEvent.change(composer, { target: { value: "Keep this draft" } });
+    fireEvent.click(picker);
+    const option = await screen.findByRole<HTMLButtonElement>("button", {
+        name: /Second/,
+    });
+    await waitFor(() => expect(option.disabled).toBe(false));
+    fireEvent.click(option);
+    await screen.findByRole("alert", { name: "" });
+    expect(picker.textContent).toContain("First");
+    expect(composer.value).toBe("Keep this draft");
+    await waitFor(() => expect(option.disabled).toBe(true));
+
+    conflict = false;
+    blocked = false;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => expect(option.disabled).toBe(false));
+    fireEvent.click(option);
+    await waitFor(() => expect(picker.textContent).toContain("Second"));
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(picker);
+    expect(composer.value).toBe("Keep this draft");
+    expect(
+        fetcher.mock.calls.filter(([, options]) => options?.method === "PUT")
+    ).toHaveLength(2);
 });
 
 test("replays an ambiguous submission using the same key and saved output", async () => {

@@ -25,14 +25,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth(() => {
         secret: secret("AUTH_SECRET"),
         trustHost: true,
         useSecureCookies: config().web.url.startsWith("https:"),
-        providers: [
-            Keycloak(provider),
-            Keycloak({
-                ...provider,
-                id: "keycloak-registration",
-                authorization: { params: { prompt: "create" } },
-            }),
-        ],
+        providers: [Keycloak(provider)],
+        pages: { error: "/auth/error" },
         session: { strategy: "jwt", maxAge: a.absolute_seconds },
         events: {
             async signOut(event) {

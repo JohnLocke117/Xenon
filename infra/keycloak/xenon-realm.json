@@ -2,6 +2,7 @@
     "realm": "xenon",
     "enabled": true,
     "displayName": "Xenon",
+    "loginTheme": "xenon",
     "sslRequired": "external",
     "registrationAllowed": true,
     "registrationEmailAsUsername": true,
@@ -41,8 +42,7 @@
             "rootUrl": "http://localhost:3000",
             "baseUrl": "http://localhost:3000/",
             "redirectUris": [
-                "http://localhost:3000/api/auth/callback/keycloak",
-                "http://localhost:3000/api/auth/callback/keycloak-registration"
+                "http://localhost:3000/api/auth/callback/keycloak"
             ],
             "webOrigins": [
                 "http://localhost:3000"

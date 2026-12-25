@@ -1,0 +1,267 @@
+@font-face {
+  font-family: "Avenir Next";
+  src: url("../fonts/AvenirNext-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+#keycloak-bg {
+  --pf-v5-global--FontFamily--text: var(--xenon-font);
+  --pf-v5-global--FontFamily--heading: var(--xenon-font);
+  --pf-v5-global--Color--100: var(--foreground);
+  --pf-v5-global--Color--200: var(--muted-foreground);
+  --pf-v5-global--BorderColor--100: var(--border);
+  --pf-v5-global--Color--light-100: var(--card);
+  height: auto;
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--xenon-font);
+}
+
+#keycloak-bg .xenon-auth-layout {
+  place-items: stretch;
+  padding: 0;
+  background: var(--card);
+}
+
+#keycloak-bg .xenon-auth-layout::before {
+  background: var(--muted) url("../images/login-dash.jpg") center / cover
+    no-repeat;
+  content: "";
+}
+
+#keycloak-bg .xenon-auth-panel {
+  display: flex;
+  margin: 0;
+  padding-block: clamp(1rem, 2.5vh, 3rem);
+  background: transparent;
+}
+
+#kc-header {
+  display: block;
+  inline-size: min(100%, var(--xenon-auth-content-width));
+  margin: 0 0 1.75rem;
+  padding: 0;
+}
+
+#keycloak-bg #kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0;
+  color: var(--foreground) !important;
+  font: 600 1rem / 1.4 var(--xenon-font);
+  letter-spacing: normal;
+  text-align: start;
+  text-transform: none;
+}
+
+#kc-header-wrapper::before {
+  flex: none;
+  inline-size: 2rem;
+  block-size: 2rem;
+  background: url("../images/atom.png") center / contain no-repeat;
+  content: "";
+}
+
+#keycloak-bg .pf-v5-c-login__main {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#keycloak-bg .pf-v5-c-login__main-header,
+#keycloak-bg .pf-v5-c-login__main-body,
+#keycloak-bg .pf-v5-c-login__main-footer {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+#keycloak-bg .pf-v5-c-login__main-header {
+  margin-block-end: 1rem;
+}
+
+#kc-page-title {
+  font: 600 clamp(1.875rem, 4vw, 2.25rem) / 1.2 var(--xenon-font);
+  letter-spacing: -0.035em;
+}
+
+#keycloak-bg .pf-v5-c-form {
+  --pf-v5-c-form--GridGap: 0.75rem;
+}
+
+#keycloak-bg .pf-v5-c-form__label {
+  font-weight: 600;
+}
+
+#keycloak-bg .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--card);
+  border: 1px solid var(--input);
+  border-radius: 0.5rem;
+}
+
+#keycloak-bg .pf-v5-c-form-control::before,
+#keycloak-bg .pf-v5-c-form-control::after,
+#keycloak-bg .pf-v5-c-input-group__item .pf-m-control::after {
+  content: none;
+}
+
+#keycloak-bg .pf-v5-c-form-control.pf-m-error {
+  border-color: var(--destructive);
+}
+
+#keycloak-bg .pf-v5-c-input-group__item.pf-m-fill .pf-v5-c-form-control {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+#keycloak-bg .pf-v5-c-form-control input {
+  min-block-size: 2.75rem;
+  font: inherit;
+  font-size: 1rem;
+}
+
+#keycloak-bg .pf-v5-c-input-group__item .pf-m-control {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  border: 1px solid var(--input);
+  border-inline-start: 0;
+  border-start-end-radius: 0.5rem;
+  border-end-end-radius: 0.5rem;
+  color: var(--foreground);
+}
+
+#keycloak-bg .pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--primary);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--foreground);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--primary);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--foreground);
+  --pf-v5-c-button--m-primary--Color: var(--primary-foreground);
+  min-block-size: 2.75rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+#keycloak-bg :is(a, button, input):focus-visible,
+#keycloak-bg .pf-v5-c-form-control:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+#keycloak-bg .pf-v5-c-form-control input:focus-visible {
+  outline: none;
+}
+
+#keycloak-bg a {
+  color: var(--foreground);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+#keycloak-bg .xenon-auth-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  margin-block-start: 0.75rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+#keycloak-bg .xenon-auth-home-link:hover {
+  background: var(--accent);
+}
+
+#kc-info,
+#kc-register-form .pf-v5-c-login__main-footer-band {
+  margin: 1rem 0 0;
+  padding: 0.875rem 0 0;
+  border-block-start: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  text-align: start;
+}
+
+#keycloak-bg .kc-feedback-text.pf-m-error,
+#keycloak-bg .pf-v5-c-alert.pf-m-danger {
+  color: var(--destructive);
+}
+
+.xenon-auth-message,
+.xenon-auth-progress:not(:empty) {
+  margin: 0.5rem 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.xenon-auth-message {
+  margin: 0 0 0.875rem;
+}
+
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #keycloak-bg .xenon-auth-panel {
+    view-transition-name: xenon-keycloak-content;
+  }
+
+  :root:active-view-transition #keycloak-bg .xenon-auth-panel {
+    animation: none;
+  }
+
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+
+  /* Hold the wallpaper and surface until the auth content crossfade finishes. */
+  ::view-transition-old(root) {
+    opacity: 1;
+    mix-blend-mode: normal;
+  }
+
+  ::view-transition-new(root) {
+    opacity: 0;
+  }
+
+  ::view-transition-group(xenon-keycloak-content) {
+    animation-duration: 180ms;
+  }
+
+  ::view-transition-old(xenon-keycloak-content) {
+    animation: 180ms ease-out both xenon-keycloak-fade-out;
+  }
+
+  ::view-transition-new(xenon-keycloak-content) {
+    animation: 180ms ease-out both xenon-keycloak-fade-in;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    view-transition-name: none;
+  }
+}
+
+@keyframes xenon-keycloak-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes xenon-keycloak-fade-in {
+  from {
+    opacity: 0;
+  }
+}

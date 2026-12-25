@@ -31,6 +31,8 @@ All five services are defined in [docker-compose.yaml](docker-compose.yaml). Thi
 
 Keycloak imports the [realm definition](infra/keycloak/xenon-realm.json) on first startup. Nginx reads its [gateway configuration](infra/nginx/api.conf) directly. There is no configuration generation step. For changes to an existing realm, see [existing installations](README.md#existing-installations).
 
+Compose mounts the Xenon login theme into Keycloak. If the realm already exists, start the updated container and set **Login theme** to **xenon** under **Realm settings → Themes** for the Xenon realm. The existing [realm reconciliation command](README.md#existing-installations) also applies this setting and updates the managed client configuration.
+
 ### 2. Backend terminal
 
 ```sh
@@ -47,7 +49,7 @@ cd web
 npm run dev
 ```
 
-Next.js starts the session expiry worker. Open [Xenon](http://localhost:3000). Keycloak may take a little longer to start on the first run. Wait until [realm discovery](http://localhost:8081/realms/xenon/.well-known/openid-configuration) returns JSON before signing in.
+Next.js starts the session expiry worker. Open [Xenon](http://localhost:3000) to see the Xenon sign-in page. **Continue with Keycloak** opens the provider. Select **Sign up** first to start registration. Keycloak may take a little longer to start on the first run. Wait until [realm discovery](http://localhost:8081/realms/xenon/.well-known/openid-configuration) returns JSON before signing in.
 
 | Service | Local address |
 | --- | --- |

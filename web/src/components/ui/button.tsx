@@ -12,10 +12,16 @@ const buttonVariants = cva(
                     "bg-primary text-primary-foreground hover:bg-primary/90",
                 outline: "border border-border bg-transparent hover:bg-accent",
                 ghost: "hover:bg-accent",
+                selection:
+                    "rounded-full hover:bg-accent aria-current:bg-accent aria-current:font-semibold aria-expanded:bg-accent",
                 destructive:
                     "bg-destructive text-white hover:bg-destructive/90",
             },
-            size: { default: "h-10 px-4", sm: "h-9 px-3" },
+            size: {
+                default: "h-10 px-4",
+                sm: "h-9 px-3",
+                icon: "size-11 shrink-0 p-0",
+            },
         },
         defaultVariants: { variant: "default", size: "default" },
     }

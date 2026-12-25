@@ -117,6 +117,7 @@ test("OIDC transport pins the public origin and uses the private issuer route", 
 test("logout clears the local session and sends an ID token hint only when available", async () => {
     await expect(logout(true)).rejects.toThrow("/login?expired=1");
     expect(signOut).toHaveBeenCalledWith({ redirect: false, redirectTo: "/" });
+    await expect(logout()).rejects.toThrow("/?reauth=1");
     vi.mocked(sessionId).mockResolvedValue("session");
     vi.mocked(revoke).mockResolvedValue("hint");
     await expect(logout()).rejects.toThrow(

@@ -50,11 +50,13 @@ export const providerName: Record<Provider, string> = {
 export async function llm<T>(
     path: string,
     method = "GET",
-    body?: unknown
+    body?: unknown,
+    signal?: AbortSignal
 ): Promise<T> {
     const response = await fetch("/api/llm/" + path, {
         method,
         cache: "no-store",
+        signal,
         headers:
             body === undefined
                 ? undefined

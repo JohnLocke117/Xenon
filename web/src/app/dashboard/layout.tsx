@@ -3,33 +3,34 @@ import Link from "next/link";
 import { MessageSquare, Settings2 } from "lucide-react";
 import { logout } from "@/app/actions/logout";
 import { Button } from "@/components/ui/button";
+import { XenonIcon } from "@/components/xenon-icon";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
     return (
-        <div className="min-h-screen">
-            <header className="flex h-16 items-center justify-between border-b px-5 sm:px-8">
+        <div className="dashboard-shell min-h-screen">
+            <form
+                id="logout"
+                action={async () => {
+                    "use server";
+                    await logout();
+                }}
+            />
+            <header className="dashboard-chrome flex h-16 items-center justify-between border-b px-5 sm:px-8">
                 <Link
                     href="/dashboard"
-                    className="text-lg font-semibold tracking-tight"
+                    className="flex items-center gap-2 text-lg font-semibold tracking-tight"
                 >
-                    Xenon<span className="text-muted-foreground">.</span>
+                    <XenonIcon size={24} />
+                    Xenon
                 </Link>
-                <form
-                    id="logout"
-                    action={async () => {
-                        "use server";
-                        await logout();
-                    }}
-                >
-                    <Button variant="outline" size="sm">
-                        Log out
-                    </Button>
-                </form>
+                <Button form="logout" type="submit" variant="outline" size="sm">
+                    Log out
+                </Button>
             </header>
-            <div className="flex min-h-[calc(100vh-4rem)] flex-col sm:flex-row">
+            <div className="flex min-h-0 flex-col sm:flex-row">
                 <nav
                     aria-label="Main navigation"
-                    className="flex gap-2 border-b p-3 sm:w-56 sm:flex-col sm:border-r sm:border-b-0 sm:p-4"
+                    className="dashboard-chrome flex gap-2 border-b p-3 sm:min-h-[calc(100vh-4rem)] sm:w-56 sm:flex-col sm:border-r sm:border-b-0 sm:p-4"
                 >
                     <Button
                         asChild

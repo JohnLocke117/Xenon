@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./theme.css";
 @import "tw-animate-css";
 @import "katex/dist/katex.min.css";
 
@@ -6,34 +7,45 @@
 @source "../../node_modules/@streamdown/code/dist/*.js";
 @source "../../node_modules/@streamdown/math/dist/*.js";
 
-@theme inline {
-    --color-background: #0a0a0b;
-    --color-foreground: #f4f4f5;
-    --color-card: #141416;
-    --color-card-foreground: #f4f4f5;
-    --color-primary: #f4f4f5;
-    --color-primary-foreground: #18181b;
-    --color-muted: #222225;
-    --color-muted-foreground: #a1a1aa;
-    --color-accent: #27272a;
-    --color-border: #303035;
-    --color-input: #686871;
-    --color-ring: #a1a1aa;
-    --color-destructive: #b91c1c;
+@font-face {
+    font-family: "Avenir Next";
+    src: url("../../assets/fonts/AvenirNext-Regular.ttf") format("truetype");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
 }
 
-:root {
-    color-scheme: dark;
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-destructive: var(--destructive);
+    --radius-panel: var(--xenon-panel-radius);
+    --font-sans: var(--xenon-font);
 }
 
 body {
-    background: var(--color-background);
-    color: var(--color-foreground);
-    font-family: Arial, Helvetica, sans-serif;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--xenon-font);
 }
 
 @layer base {
     * {
-        border-color: var(--color-border);
+        border-color: var(--border);
     }
+}
+
+/* Dashboard settings and account pages use the shared dashboard chrome. */
+.dashboard-shell:has(.chat-workspace) .dashboard-chrome {
+    display: none;
 }
