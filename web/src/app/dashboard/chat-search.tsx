@@ -274,7 +274,7 @@ export function ChatSearch({
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="size-9 rounded-full"
+                        className="size-9"
                         aria-label="Close search"
                         onClick={dismiss}
                     >
@@ -286,7 +286,7 @@ export function ChatSearch({
                     className="flex min-h-0 flex-1 flex-col gap-3 [&[hidden]]:hidden"
                 >
                     <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border bg-card ps-3 pe-1 focus-within:outline-2 focus-within:outline-ring">
+                        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-control border bg-card ps-3 pe-1 focus-within:outline-2 focus-within:outline-ring">
                             <Search
                                 size={16}
                                 aria-hidden="true"
@@ -309,7 +309,7 @@ export function ChatSearch({
                                     type="button"
                                     size="icon"
                                     variant="ghost"
-                                    className="size-9 rounded-full text-black"
+                                    className="size-9 text-black"
                                     aria-label="Clear search"
                                     onClick={() => {
                                         changeQuery("");
@@ -320,7 +320,7 @@ export function ChatSearch({
                                 </Button>
                             )}
                         </div>
-                        <label className="flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm font-medium hover:bg-accent has-checked:bg-card">
+                        <label className="flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control border px-3 text-sm font-medium hover:bg-accent has-checked:bg-card">
                             <input
                                 type="checkbox"
                                 className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -542,8 +542,8 @@ export function ChatSearch({
                                         ref={matched ? match : undefined}
                                         className={
                                             matched
-                                                ? "rounded-lg border border-primary bg-card p-3"
-                                                : "rounded-lg border bg-card p-3"
+                                                ? "rounded-surface border border-primary bg-card p-3"
+                                                : "rounded-surface border bg-card p-3"
                                         }
                                     >
                                         <p className="text-sm font-semibold">

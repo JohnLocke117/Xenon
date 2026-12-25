@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageSquare, PanelLeft, Plus, Search, X } from "lucide-react";
+import { PanelLeft, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
     useCallback,
@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { SidebarAccount } from "./sidebar-account";
 import { ChatSearch } from "./chat-search";
+import { ChatActionDialog, ChatRow, type ChatAction } from "./chat-management";
 import { Conversation } from "./conversation";
 
 async function fetchList(signal: AbortSignal, next?: string) {
@@ -58,15 +59,36 @@ export function Chat({
     );
     const [historyExpanded, setHistoryExpanded] = useState(true);
     const [drawerOpen, setDrawerOpen] = useState(false);
-    const [selected, setSelected] = useState(initialChatId);
+    const [selection, setSelection] = useState<{
+        id: string | null;
+        chat: SavedChat | null;
+    }>({
+        id: initialChatId,
+        chat: null,
+    });
+    const { id: selected, chat: currentChat } = selection;
+    const selectionId = useRef(initialChatId);
+    const [conversationBusy, setConversationBusy] = useState<{
+        id: string | null;
+        pathBusy: boolean;
+        switching: boolean;
+    } | null>(null);
+    const [actionDialog, setActionDialog] = useState<{
+        action: "rename" | "delete";
+        chat: SavedChat;
+    } | null>(null);
+    const [managing, setManaging] = useState<string | null>(null);
+    const [managementError, setManagementError] = useState("");
+    const managementRequest = useRef(false);
     const [searching, setSearching] = useState(false);
-    const [pathRevision, setPathRevision] = useState(0);
+    const [conversationKey, setConversationKey] = useState(0);
     const [chats, setChats] = useState<SavedChat[]>([]);
     const [cursor, setCursor] = useState<string | null>(null);
     const [notice, setNotice] = useState("");
     const [pageNotice, setPageNotice] = useState("");
     const [createNotice, setCreateNotice] = useState("");
     const [creating, setCreating] = useState(false);
+    const creatingRequest = useRef(false);
     const [loaded, setLoaded] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const listing = useRef<AbortController | null>(null);
@@ -77,6 +99,29 @@ export function Chat({
     const historyScrollTop = useRef(0);
     const expanded = !desktop || historyExpanded;
     const historyVisible = desktop ? historyExpanded : drawerOpen;
+    // A selected chat opened from search may be archived or outside the loaded pages.
+    const sidebarChats =
+        currentChat && !chats.some((item) => item.id === currentChat.id)
+            ? [currentChat, ...chats]
+            : chats;
+
+    const receiveChat = useCallback((chat: SavedChat) => {
+        setSelection((current) => {
+            if (
+                current.id !== chat.id ||
+                (current.chat && current.chat.revision > chat.revision)
+            )
+                return current;
+            return { id: chat.id, chat };
+        });
+    }, []);
+
+    const receiveBusy = useCallback(
+        (id: string | null, pathBusy: boolean, switching: boolean) => {
+            setConversationBusy({ id, pathBusy, switching });
+        },
+        []
+    );
 
     const reportError = useCallback(
         (error: unknown) => {
@@ -131,7 +176,7 @@ export function Chat({
                     setLoadingMore(false);
                 });
         },
-        [reportError]
+        [reportError, setLoaded, setNotice]
     );
 
     useEffect(() => {
@@ -197,8 +242,18 @@ export function Chat({
         searching,
     ]);
 
-    function select(id: string | null) {
-        setSelected(id);
+    function select(id: string | null, created?: SavedChat) {
+        // Promoting the fresh composer to a saved chat keeps its first send mounted.
+        if (selectionId.current !== id && !created)
+            setConversationKey((key) => key + 1);
+        selectionId.current = id;
+        setSelection((current) =>
+            created
+                ? { id, chat: created }
+                : current.id === id
+                  ? current
+                  : { id, chat: null }
+        );
         setSearching(false);
         setDrawerOpen(false);
         setCreateNotice("");
@@ -208,27 +263,105 @@ export function Chat({
         window.history.replaceState(null, "", url);
     }
 
-    async function create() {
-        setCreateNotice("");
+    async function requestChat(signal?: AbortSignal) {
+        if (creatingRequest.current)
+            throw new Error("A conversation is already being created.");
+        creatingRequest.current = true;
         setCreating(true);
         try {
             const response = await chatFetch("", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: "{}",
+                signal,
             });
-            const chat = readChat(await response.json());
-            select(chat.id);
-            void refresh();
-        } catch (error: unknown) {
-            setCreateNotice(reportError(error));
+            return readChat(await response.json());
         } finally {
+            creatingRequest.current = false;
             setCreating(false);
         }
     }
 
+    async function create() {
+        setCreateNotice("");
+        try {
+            const chat = await requestChat();
+            select(chat.id);
+            void refresh();
+        } catch (error: unknown) {
+            setCreateNotice(reportError(error));
+        }
+    }
+
+    function acceptMetadata(updated: SavedChat) {
+        receiveChat(updated);
+        setChats((items) =>
+            updated.archived_at
+                ? items.filter((item) => item.id !== updated.id)
+                : items.map((item) => (item.id === updated.id ? updated : item))
+        );
+    }
+
+    async function changeChat(
+        chat: SavedChat,
+        fields: { title: string } | { archived: boolean } | null
+    ) {
+        if (managementRequest.current) return;
+        managementRequest.current = true;
+        setManaging(chat.id);
+        setManagementError("");
+        try {
+            if (fields) {
+                const response = await chatFetch("/" + chat.id, {
+                    method: "PATCH",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "If-Match": '"' + chat.revision + '"',
+                    },
+                    body: JSON.stringify(fields),
+                });
+                acceptMetadata(readChat(await response.json()));
+            } else {
+                await chatFetch("/" + chat.id, { method: "DELETE" });
+                if (selectionId.current === chat.id) select(null);
+                setChats((items) =>
+                    items.filter((item) => item.id !== chat.id)
+                );
+            }
+            setActionDialog(null);
+            void refresh();
+        } catch (error: unknown) {
+            setManagementError(reportError(error));
+            if (error instanceof ChatHttpError && error.status === 412) {
+                try {
+                    const response = await chatFetch("/" + chat.id);
+                    const latest = readChat(await response.json());
+                    acceptMetadata(latest);
+                    setActionDialog((dialog) =>
+                        dialog?.chat.id === latest.id
+                            ? { ...dialog, chat: latest }
+                            : dialog
+                    );
+                } catch (loadError: unknown) {
+                    setManagementError(reportError(loadError));
+                }
+                void refresh();
+            }
+        } finally {
+            managementRequest.current = false;
+            setManaging(null);
+        }
+    }
+
+    function manageChat(chat: SavedChat, action: ChatAction) {
+        setManagementError("");
+        if (action === "archive")
+            void changeChat(chat, { archived: !chat.archived_at });
+        else setActionDialog({ action, chat });
+    }
+
     const actionStyle =
-        "relative h-11 w-full justify-start gap-0 overflow-hidden rounded-full p-0";
+        "relative h-11 w-full justify-start gap-0 overflow-hidden p-0";
     const labelStyle = cn(
         "min-w-0 truncate pe-2 motion-safe:transition-opacity",
         expanded ? "opacity-100 motion-safe:delay-75" : "opacity-0"
@@ -295,7 +428,6 @@ export function Chat({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="rounded-full"
                             aria-label="Close navigation"
                             onClick={() => setDrawerOpen(false)}
                         >
@@ -394,37 +526,44 @@ export function Chat({
                             Loading conversations…
                         </p>
                     ) : (
-                        chats.length === 0 && (
+                        sidebarChats.length === 0 && (
                             <p className="px-2 text-sm text-muted-foreground">
                                 No saved conversations yet.
                             </p>
                         )
                     )}
-                    {chats.length > 0 && (
+                    {sidebarChats.length > 0 && (
                         <ul className="space-y-1">
-                            {chats.map((item) => (
-                                <li key={item.id}>
-                                    <Button
-                                        className="h-9 w-full justify-start px-3 aria-current:bg-card"
-                                        variant="selection"
-                                        aria-current={
-                                            item.id === selected
-                                                ? "true"
-                                                : undefined
+                            {sidebarChats.map((item) => {
+                                const active = item.id === selected;
+                                const chat =
+                                    active &&
+                                    currentChat &&
+                                    currentChat.revision >= item.revision
+                                        ? currentChat
+                                        : item;
+                                const busy =
+                                    active && conversationBusy?.id === item.id
+                                        ? conversationBusy
+                                        : null;
+                                return (
+                                    <ChatRow
+                                        key={item.id}
+                                        chat={chat}
+                                        selected={active}
+                                        renameDisabled={
+                                            !!managing || !!busy?.switching
                                         }
-                                        onClick={() => select(item.id)}
-                                    >
-                                        <MessageSquare
-                                            size={15}
-                                            className="shrink-0 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                        <span className="truncate">
-                                            {item.title}
-                                        </span>
-                                    </Button>
-                                </li>
-                            ))}
+                                        mutationDisabled={
+                                            !!managing || !!busy?.pathBusy
+                                        }
+                                        onSelect={() => select(item.id)}
+                                        onAction={(action) =>
+                                            manageChat(chat, action)
+                                        }
+                                    />
+                                );
+                            })}
                         </ul>
                     )}
                     {pageNotice && (
@@ -472,7 +611,7 @@ export function Chat({
                         "hidden min-h-0 shrink-0 border border-card bg-muted md:block motion-safe:transition-[width,border-radius] motion-safe:duration-200 motion-safe:ease-out",
                         expanded
                             ? "w-64 rounded-panel lg:w-72"
-                            : "w-16 rounded-[2rem]"
+                            : "w-16 rounded-surface"
                     )}
                 >
                     {sidebar}
@@ -488,8 +627,8 @@ export function Chat({
                     {sidebar}
                 </Drawer>
             )}
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:rounded-panel md:border">
-                <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 sm:px-5">
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:rounded-panel md:border">
+                {!desktop && (
                     <Button
                         ref={drawerTrigger}
                         type="button"
@@ -498,42 +637,58 @@ export function Chat({
                         aria-label="Open navigation"
                         aria-expanded={drawerOpen}
                         aria-controls="workspace-drawer"
-                        className="md:hidden"
+                        className="absolute start-2 top-1 z-10"
                         onClick={() => setDrawerOpen(true)}
                     >
                         <PanelLeft size={19} aria-hidden="true" />
                     </Button>
-                    <span className="flex items-center gap-2 font-semibold md:hidden">
-                        <XenonIcon size={20} />
-                        Xenon
-                    </span>
-                    <span className="text-sm font-medium text-muted-foreground md:text-foreground">
-                        Chat
-                    </span>
-                </header>
-                {createNotice && (
+                )}
+                {(createNotice || (!actionDialog && managementError)) && (
                     <p
                         role="alert"
-                        className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+                        className="shrink-0 border-b py-2 pe-4 ps-14 text-sm text-destructive md:ps-4"
                     >
-                        {createNotice}
+                        {createNotice || managementError}
                     </p>
                 )}
                 <div className="min-h-0 flex-1">
                     <Conversation
-                        key={(selected ?? "none") + ":" + pathRevision}
+                        key={conversationKey}
                         chatId={selected}
+                        chat={currentChat}
+                        onChatChange={receiveChat}
+                        onBusyChange={receiveBusy}
+                        managing={managing !== null && managing === selected}
                         onChanged={() => void refresh()}
-                        onDeleted={() => {
-                            select(null);
+                        createChat={requestChat}
+                        onChatCreated={(chat) => {
+                            select(chat.id, chat);
                             void refresh();
                         }}
-                        onNewChat={() => void create()}
                         creating={creating}
                         reportError={reportError}
                     />
                 </div>
             </div>
+            {actionDialog && (
+                <ChatActionDialog
+                    key={actionDialog.action + actionDialog.chat.id}
+                    action={actionDialog.action}
+                    chat={actionDialog.chat}
+                    busy={managing !== null}
+                    error={managementError}
+                    onConfirm={(title) =>
+                        void changeChat(
+                            actionDialog.chat,
+                            actionDialog.action === "rename" ? { title } : null
+                        )
+                    }
+                    onClose={() => {
+                        setActionDialog(null);
+                        setManagementError("");
+                    }}
+                />
+            )}
             {searching && (
                 <ChatSearch
                     recent={{
@@ -549,8 +704,7 @@ export function Chat({
                         },
                     }}
                     onOpen={(id, continued) => {
-                        if (continued)
-                            setPathRevision((revision) => revision + 1);
+                        if (continued) setConversationKey((key) => key + 1);
                         select(id);
                     }}
                     onClose={() => {

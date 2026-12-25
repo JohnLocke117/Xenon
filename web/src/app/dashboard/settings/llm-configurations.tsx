@@ -15,7 +15,8 @@ import {
 } from "@/lib/llm-client";
 
 const unavailable: Catalog = { models: [], freshness: "unavailable" };
-const selectClass = "h-9 w-full rounded-md border bg-background px-3 text-sm";
+const selectClass =
+    "h-9 w-full rounded-control border bg-background px-3 text-sm";
 const providerPath = "models/openrouter";
 
 function ModelDetails({
@@ -39,7 +40,7 @@ function ModelDetails({
         model.attachments && "Attachments",
     ].filter(Boolean);
     return (
-        <div className="space-y-1 rounded-md border p-3 text-sm text-muted-foreground">
+        <div className="space-y-1 rounded-surface border p-3 text-sm text-muted-foreground">
             <p className="font-medium text-foreground">
                 {model.name}
                 {freshness === "stale" && " · Stale metadata"}
@@ -155,7 +156,10 @@ function ConfigurationForm({
     }
 
     return (
-        <form className="grid gap-3 rounded-md border p-4" onSubmit={submit}>
+        <form
+            className="grid gap-3 rounded-surface border p-4"
+            onSubmit={submit}
+        >
             <label className="grid gap-1 text-sm">
                 Name
                 <Input
@@ -444,7 +448,7 @@ export function LLMConfigurations() {
                     return (
                         <div
                             key={item.id}
-                            className="space-y-2 rounded-md border p-3"
+                            className="space-y-2 rounded-surface border p-3"
                         >
                             <p className="text-sm font-medium">
                                 {item.name}

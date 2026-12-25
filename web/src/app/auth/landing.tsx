@@ -43,7 +43,7 @@ export function AuthLanding({
                         {failed ? (
                             <p
                                 role="alert"
-                                className="mt-5 rounded-lg border bg-background p-3 text-sm text-destructive"
+                                className="mt-5 rounded-surface border bg-background p-3 text-sm text-destructive"
                             >
                                 Authentication didn’t complete. Try again to
                                 continue.
@@ -51,7 +51,7 @@ export function AuthLanding({
                         ) : intent === "expired" ? (
                             <p
                                 role="status"
-                                className="mt-5 rounded-lg border bg-background p-3 text-sm text-muted-foreground"
+                                className="mt-5 rounded-surface border bg-background p-3 text-sm text-muted-foreground"
                             >
                                 Your session ended. Log in again to continue.
                             </p>

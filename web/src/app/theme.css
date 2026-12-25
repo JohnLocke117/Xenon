@@ -1,7 +1,9 @@
 :root {
     color-scheme: light;
     --xenon-font: "Avenir Next", system-ui, sans-serif;
-    --xenon-panel-radius: 1.25rem;
+    --xenon-control-radius: 0.5rem;
+    --xenon-surface-radius: 0.75rem;
+    --xenon-panel-radius: 1rem;
     --background: #f3f2ef;
     --foreground: #252521;
     --card: #fdfdfb;

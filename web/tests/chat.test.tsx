@@ -135,6 +135,140 @@ function compose(text: string) {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 }
 
+test("Enter creates a chat and sends the first draft without remounting the composer", async () => {
+    const output = stream();
+    let persisted: ReturnType<typeof message>[] = [];
+    const fetcher = installFetch((path, options) => {
+        if (path === "/api/chats" && options?.method === "POST")
+            return Response.json(saved);
+        if (path.endsWith("/runs")) return output.response;
+        if (path.endsWith("/messages")) return page(persisted);
+    }, []);
+
+    render(<Chat initialChatId={null} />);
+    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Message Xenon",
+    });
+    expect(
+        screen.getByRole("heading", { name: "Let’s Get Started" })
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start a chat" })).toBeNull();
+    expect(composer.disabled).toBe(false);
+    const text = "First line\nSecond line";
+    fireEvent.change(composer, { target: { value: text } });
+    fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(composer, { key: "Enter", isComposing: true });
+    expect(fetcher.mock.calls.some(([path]) => path === "/api/chats")).toBe(
+        false
+    );
+
+    fireEvent.keyDown(composer, { key: "Enter" });
+    fireEvent.keyDown(composer, { key: "Enter", repeat: true });
+    await screen.findByRole("heading", { name: saved.title });
+    await waitFor(() =>
+        expect(fetcher).toHaveBeenCalledWith(
+            "/api/chats/" + id + "/runs",
+            expect.objectContaining({
+                body: JSON.stringify({
+                    expected_leaf_id: null,
+                    content: [{ type: "text", text }],
+                }),
+            })
+        )
+    );
+    expect(
+        fetcher.mock.calls.filter(([path]) => path === "/api/chats")
+    ).toHaveLength(1);
+    expect(window.location.search).toBe("?chat=" + id);
+    expect(
+        screen.queryByRole("heading", { name: "Let’s Get Started" })
+    ).toBeNull();
+
+    const completed = { ...run, status: "completed" as const };
+    persisted = [
+        message(userId, text),
+        message(assistantId, "First response", completed),
+    ];
+    await act(async () => {
+        output.send("accepted", run);
+        output.send("delta", { text: "First response" });
+        output.send("terminal", completed);
+        output.close();
+    });
+    await screen.findByText("First response");
+    expect(screen.getByRole("textbox", { name: "Message Xenon" })).toBe(
+        composer
+    );
+    expect(composer.value).toBe("");
+});
+
+test("keeps the first draft available when creating a chat fails", async () => {
+    const fetcher = installFetch((path, options) => {
+        if (path === "/api/chats" && options?.method === "POST")
+            return Response.json(
+                { detail: "Could not create chat." },
+                { status: 503 }
+            );
+    }, []);
+    render(<Chat initialChatId={null} />);
+    compose("Keep my first draft");
+
+    await screen.findByText("Could not create chat.");
+    expect(
+        screen.getByRole("heading", { name: "Let’s Get Started" })
+    ).toBeTruthy();
+    expect(
+        screen.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).value
+    ).toBe("Keep my first draft");
+    expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Send message" })
+            .disabled
+    ).toBe(false);
+    expect(fetcher.mock.calls.some(([path]) => path.endsWith("/runs"))).toBe(
+        false
+    );
+});
+
+test("each message offers copy and the action for its author", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const userText = "My project notes";
+    const response = "**Suggested plan**";
+    installFetch((path) => {
+        if (path.endsWith("/messages"))
+            return page([
+                message(userId, userText),
+                message(assistantId, response, { ...run, status: "completed" }),
+            ]);
+    });
+    render(<Chat initialChatId={id} />);
+
+    const list = await screen.findByRole("list", { name: "Chat messages" });
+    const [user, model] = within(list).getAllByRole("listitem");
+    const userActions = within(user);
+    const modelActions = within(model);
+    expect(
+        userActions.getByRole("button", { name: "Edit message" })
+    ).toBeTruthy();
+    expect(
+        userActions.queryByRole("button", { name: "Regenerate" })
+    ).toBeNull();
+    expect(
+        modelActions.getByRole("button", { name: "Regenerate" })
+    ).toBeTruthy();
+    expect(
+        modelActions.queryByRole("button", { name: "Edit message" })
+    ).toBeNull();
+    fireEvent.click(userActions.getByRole("button", { name: "Copy message" }));
+    fireEvent.click(modelActions.getByRole("button", { name: "Copy message" }));
+    await waitFor(() =>
+        expect(modelActions.getByRole("status").textContent).toBe("Copied")
+    );
+    expect(writeText.mock.calls).toEqual([[userText], [response]]);
+});
+
 test("creates a chat, streams a saved turn, stops it, and reopens the partial output", async () => {
     const output = stream();
     const cancelled: ChatRun = {
@@ -154,6 +288,9 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
     const app = render(<Chat initialChatId={null} />);
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     await screen.findByRole("heading", { name: saved.title });
+    expect(
+        screen.getByRole("heading", { name: "Let’s Get Started" })
+    ).toBeTruthy();
     expect(new URL(window.location.href).searchParams.get("chat")).toBe(id);
     compose("Where should we start?");
     await within(
@@ -298,6 +435,17 @@ test("replays an ambiguous submission using the same key and saved output", asyn
     expect(keys[0]).toBe(keys[1]);
 });
 
+async function chooseChatAction(title: string, action: string) {
+    fireEvent.click(
+        await screen.findByRole("button", { name: `Actions for ${title}` })
+    );
+    fireEvent.click(
+        within(
+            screen.getByRole("group", { name: "Conversation actions" })
+        ).getByRole("button", { name: action })
+    );
+}
+
 test("renames, archives, restores, and removes a chat with confirmation", async () => {
     let chat = saved;
     const fetcher = installFetch((path, options) => {
@@ -344,7 +492,7 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     });
     render(<Chat initialChatId={id} />);
     await screen.findByRole("heading", { name: saved.title });
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await chooseChatAction(saved.title, "Rename");
     fireEvent.change(screen.getByLabelText("Conversation title"), {
         target: { value: "Project notes" },
     });
@@ -356,8 +504,21 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
             headers: expect.objectContaining({ "If-Match": '"1"' }),
         })
     );
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    await screen.findByRole("button", { name: "Restore" });
+    const conversation = within(
+        screen.getByRole("region", { name: "Conversation" })
+    );
+    expect(conversation.queryByRole("button", { name: "Archive" })).toBeNull();
+    expect(screen.queryByText("Chat", { exact: true })).toBeNull();
+    await chooseChatAction("Project notes", "Archive");
+    await waitFor(() =>
+        expect(
+            (
+                screen.getByRole("textbox", {
+                    name: "Message Xenon",
+                }) as HTMLTextAreaElement
+            ).disabled
+        ).toBe(true)
+    );
     const sidebar = within(
         screen.getByRole("navigation", { name: "Workspace" })
     );
@@ -378,20 +539,89 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
         ).getByRole("button")
     );
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-    await screen.findByRole("button", { name: "Archive" });
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await chooseChatAction("Project notes", "Restore");
+    await waitFor(() =>
+        expect(
+            (
+                screen.getByRole("textbox", {
+                    name: "Message Xenon",
+                }) as HTMLTextAreaElement
+            ).disabled
+        ).toBe(false)
+    );
+    await chooseChatAction("Project notes", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Keep chat" }));
     expect(
         screen.queryByRole("button", { name: "Delete permanently" })
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await chooseChatAction("Project notes", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
     await waitFor(() =>
         expect(
             screen.queryByRole("heading", { name: "Project notes" })
         ).toBeNull()
     );
+});
+
+test("manages a different sidebar chat without opening it or losing the current draft", async () => {
+    let other: SavedChat | null = {
+        ...saved,
+        id: "other-chat",
+        title: "Other chat",
+    };
+    const fetcher = installFetch((path, options) => {
+        if (path === "/api/chats?archive=active")
+            return Response.json({
+                items: other ? [saved, other] : [saved],
+                next_cursor: null,
+            });
+        if (
+            path === "/api/chats/other-chat" &&
+            options?.method === "PATCH" &&
+            other
+        ) {
+            other = {
+                ...other,
+                ...JSON.parse(String(options.body)),
+                revision: other.revision + 1,
+            };
+            return Response.json(other);
+        }
+        if (path === "/api/chats/other-chat" && options?.method === "DELETE") {
+            other = null;
+            return new Response(null, { status: 204 });
+        }
+    });
+
+    render(<Chat initialChatId={id} />);
+    await screen.findByRole("heading", { name: saved.title });
+    const composer = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Message Xenon",
+    });
+    fireEvent.change(composer, { target: { value: "Keep this draft" } });
+    await chooseChatAction("Other chat", "Rename");
+    fireEvent.change(
+        screen.getByRole("textbox", { name: "Conversation title" }),
+        {
+            target: { value: "Renamed chat" },
+        }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save title" }));
+    await screen.findByRole("button", { name: "Renamed chat" });
+    await chooseChatAction("Renamed chat", "Delete");
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() =>
+        expect(
+            screen.queryByRole("button", { name: "Renamed chat" })
+        ).toBeNull()
+    );
+    expect(
+        fetcher.mock.calls.some(
+            ([path]) => path === "/api/chats/other-chat/messages"
+        )
+    ).toBe(false);
+    expect(screen.getByRole("heading", { name: saved.title })).toBeTruthy();
+    expect(composer.value).toBe("Keep this draft");
 });
 
 test("pages the chat list and prepends older conversation messages", async () => {
@@ -628,7 +858,7 @@ test("refreshes stale leaf and title revisions while keeping the draft", async (
             }) as HTMLTextAreaElement
         ).value
     ).toBe("Keep this draft");
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await chooseChatAction(saved.title, "Rename");
     fireEvent.change(screen.getByLabelText("Conversation title"), {
         target: { value: "Pending title" },
     });

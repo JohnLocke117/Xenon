@@ -103,7 +103,7 @@ export function PATManager({
                     <select
                         name="days"
                         defaultValue="30"
-                        className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                        className="h-10 w-full rounded-control border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
                     >
                         <option value="7">7 days</option>
                         <option value="30">30 days</option>
@@ -120,7 +120,7 @@ export function PATManager({
             {token && (
                 <section
                     aria-label="New token"
-                    className="mt-5 space-y-3 rounded-lg border p-4 text-sm"
+                    className="mt-5 space-y-3 rounded-surface border p-4 text-sm"
                 >
                     <p>Copy your token now. You can view it only once.</p>
                     <Input

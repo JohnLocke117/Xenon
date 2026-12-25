@@ -9,7 +9,7 @@ export function AuthSubmit() {
     return (
         <Button
             type="submit"
-            className="h-12 w-full rounded-full px-5"
+            className="h-12 w-full px-5"
             disabled={pending}
             aria-busy={pending}
         >

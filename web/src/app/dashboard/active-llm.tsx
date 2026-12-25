@@ -4,6 +4,7 @@ import { Check, ChevronDown, Layers3 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
     llm,
     providerName,
@@ -13,10 +14,12 @@ import {
 
 export function ModelPicker({
     busy,
+    openBelow,
     switching,
     onSwitchingChange,
 }: {
     busy: boolean;
+    openBelow: boolean;
     switching: boolean;
     onSwitchingChange: (switching: boolean) => void;
 }) {
@@ -117,7 +120,7 @@ export function ModelPicker({
 
     return (
         <div
-            className="order-first min-w-0"
+            className="relative min-w-0"
             onKeyDown={(event) => {
                 if (open && event.key === "Escape") {
                     event.stopPropagation();
@@ -158,7 +161,10 @@ export function ModelPicker({
             <div
                 id="composer-models"
                 hidden={!open}
-                className="absolute inset-x-0 bottom-full z-10 mb-2 space-y-2 rounded-panel border bg-card p-3 shadow-lg sm:right-auto sm:w-80"
+                className={cn(
+                    "absolute end-0 z-10 max-h-[min(24rem,32dvh)] w-80 max-w-[calc(100vw-5.5rem)] space-y-2 overflow-y-auto overscroll-contain rounded-surface border bg-card p-3 shadow-lg",
+                    openBelow ? "top-full mt-1.5" : "bottom-full mb-1.5"
+                )}
             >
                 <p className="px-2 text-sm font-semibold">Model</p>
                 <p className="px-2 text-xs text-muted-foreground">
@@ -213,7 +219,7 @@ export function ModelPicker({
                                     <Button
                                         type="button"
                                         variant="selection"
-                                        className="h-auto min-h-11 w-full justify-start rounded-xl py-1.5 text-left aria-current:disabled:opacity-100"
+                                        className="h-auto min-h-11 w-full justify-start py-1.5 text-left aria-current:disabled:opacity-100"
                                         aria-current={
                                             current ? "true" : undefined
                                         }

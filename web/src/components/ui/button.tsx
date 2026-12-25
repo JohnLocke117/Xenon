@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-    "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 rounded-control text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
     {
         variants: {
             variant: {
@@ -13,7 +13,7 @@ const buttonVariants = cva(
                 outline: "border border-border bg-transparent hover:bg-accent",
                 ghost: "hover:bg-accent",
                 selection:
-                    "rounded-full hover:bg-accent aria-current:bg-accent aria-current:font-semibold aria-expanded:bg-accent",
+                    "hover:bg-accent aria-current:bg-accent aria-current:font-semibold aria-expanded:bg-accent",
                 destructive:
                     "bg-destructive text-white hover:bg-destructive/90",
             },

@@ -124,7 +124,7 @@
 #keycloak-bg .pf-v5-c-form-control {
   --pf-v5-c-form-control--BackgroundColor: var(--card);
   border: 1px solid var(--input);
-  border-radius: 0.5rem;
+  border-radius: var(--xenon-control-radius);
 }
 
 #keycloak-bg .pf-v5-c-form-control::before,
@@ -153,9 +153,15 @@
   min-block-size: 2.75rem;
   border: 1px solid var(--input);
   border-inline-start: 0;
-  border-start-end-radius: 0.5rem;
-  border-end-end-radius: 0.5rem;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-start-end-radius: var(--xenon-control-radius);
+  border-end-end-radius: var(--xenon-control-radius);
   color: var(--foreground);
+}
+
+#keycloak-bg .pf-v5-c-button {
+  border-radius: var(--xenon-control-radius);
 }
 
 #keycloak-bg .pf-v5-c-button.pf-m-primary {
@@ -165,7 +171,6 @@
   --pf-v5-c-button--m-primary--active--BackgroundColor: var(--foreground);
   --pf-v5-c-button--m-primary--Color: var(--primary-foreground);
   min-block-size: 2.75rem;
-  border-radius: 999px;
   font-weight: 600;
 }
 

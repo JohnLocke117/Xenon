@@ -88,7 +88,7 @@ export function SidebarAccount({
                     id={popupId}
                     hidden={!open}
                     className={cn(
-                        "absolute bottom-full start-0 z-20 mb-2 rounded-xl border bg-card p-1 shadow-md",
+                        "absolute bottom-full start-0 z-20 mb-2 rounded-surface border bg-card p-1 shadow-md",
                         expanded ? "w-full" : "w-36"
                     )}
                 >
