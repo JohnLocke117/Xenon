@@ -1,0 +1,14 @@
+**
+!infra/
+!infra/keycloak/
+!infra/keycloak/xenon-login/
+!infra/keycloak/xenon-login/**
+!web/
+!web/src/
+!web/src/app/
+!web/src/app/theme.css
+!web/assets/
+!web/assets/fonts/
+!web/assets/fonts/**
+!web/assets/images/
+!web/assets/images/**
