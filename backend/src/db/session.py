@@ -14,7 +14,7 @@ from src.config.settings import settings
 DATABASE_URL = settings.database_url
 
 # Create a SQLAlchemy Engine:
-engine = create_engine(url=DATABASE_URL)
+engine = create_engine(url=DATABASE_URL, hide_parameters=True)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

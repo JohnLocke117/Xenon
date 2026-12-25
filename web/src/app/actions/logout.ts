@@ -10,7 +10,7 @@ export async function logout(expired = false) {
     const hint = id && (await revoke(id));
     await signOut({ redirect: false, redirectTo: "/" });
     const { auth, web } = config();
-    if (!hint) redirect(expired ? "/login?expired=1" : "/");
+    if (!hint) redirect(expired ? "/login?expired=1" : "/?reauth=1");
     const url = new URL(auth.issuer + "/protocol/openid-connect/logout");
     url.searchParams.set("client_id", auth.web_client);
     url.searchParams.set("id_token_hint", hint);

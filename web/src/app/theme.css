@@ -1,0 +1,68 @@
+:root {
+    color-scheme: light;
+    --xenon-font: "Avenir Next", system-ui, sans-serif;
+    --xenon-control-radius: 0.5rem;
+    --xenon-surface-radius: 0.75rem;
+    --xenon-panel-radius: 1rem;
+    --background: #f3f2ef;
+    --foreground: #252521;
+    --card: #fdfdfb;
+    --primary: #282a25;
+    --primary-foreground: #ffffff;
+    --muted: #eeede9;
+    --muted-foreground: #64645d;
+    --accent: #e6e5df;
+    --border: #deddd6;
+    --input: #8d8c82;
+    --ring: #596844;
+    --destructive: #a3282d;
+    --success: #22633e;
+    --success-surface: #e1f2e6;
+}
+
+.xenon-auth-layout {
+    --xenon-auth-content-width: 24rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: clamp(9rem, 28vh, 14rem) minmax(min-content, 1fr);
+    min-block-size: 100dvh;
+}
+
+.xenon-auth-panel {
+    display: flex;
+    min-inline-size: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(1.5rem, 4vw, 3rem) clamp(1.5rem, 5vw, 4rem);
+    background: var(--card);
+}
+
+.xenon-auth-content {
+    inline-size: min(100%, var(--xenon-auth-content-width));
+    min-inline-size: 0;
+}
+
+@media (min-width: 48rem) {
+    .xenon-auth-layout {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: minmax(min-content, 1fr);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .xenon-auth-enter {
+        animation: xenon-auth-enter 160ms ease-out both;
+    }
+}
+
+@keyframes xenon-auth-enter {
+    from {
+        opacity: 0.55;
+        transform: translateY(0.25rem);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}

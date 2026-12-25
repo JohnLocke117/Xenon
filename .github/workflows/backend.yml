@@ -17,6 +17,18 @@ jobs:
     name: Backend checks
     if: github.event_name != 'workflow_dispatch' || inputs.fork_pr == ''
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: xenon_chat_test
+          POSTGRES_PASSWORD: chat-fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d xenon_chat_test"
+          --health-interval 2s
+          --health-retries 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -33,7 +45,17 @@ jobs:
         working-directory: backend
       - run: uv run --frozen --no-sync --no-build ruff check . && uv run --frozen --no-sync --no-build ruff format --check . && uv run --frozen --no-sync --no-build mypy
         working-directory: backend
-      - run: |
+      - name: Test backend with PostgreSQL
+        env:
+          XENON_CHAT_TEST_DSN: postgresql+psycopg2://postgres:chat-fixture@127.0.0.1:5432/xenon_chat_test
+        run: |
+          uv run --frozen --no-sync --no-build python - <<'PY'
+          import os
+          import psycopg2
+          with psycopg2.connect(os.environ["XENON_CHAT_TEST_DSN"].replace("+psycopg2", "")) as db:
+              with db.cursor() as cursor:
+                  cursor.execute("CREATE ROLE xenon_web")
+          PY
           uv run --frozen --no-sync --no-build coverage run -m unittest discover -s tests
           uv run --frozen --no-sync --no-build coverage report
           uv run --frozen --no-sync --no-build coverage xml

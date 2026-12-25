@@ -1,6 +1,7 @@
 """Serve Xenon with migrations and account deletion retries."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -9,11 +10,14 @@ import uvicorn
 from alembic.config import Config
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from alembic import command
 from src.api.internal.routers.auth import router as auth_router
 from src.api.internal.routers.pats import router as pats_router
 from src.api.public.deps import get_principal
+from src.api.public.routers.chat import router as chat_router
+from src.api.public.routers.llm import router as llm_router
 from src.api.public.routers.system import router as system_router
 from src.api.public.routers.users import router as users_router
 from src.config.settings import settings
@@ -23,8 +27,21 @@ from src.exceptions.handlers import (
     unhandled_exception_handler,
     validation_exception_handler,
 )
+from src.services.chat_runs import recover_expired_runs
 from src.services.deletion import retry_pending
 from src.utils.logging import setup_logging
+
+logger = logging.getLogger(__name__)
+
+
+async def generation_worker() -> None:
+    """Release abandoned generation leases during FastAPI lifespan."""
+    while True:
+        try:
+            await asyncio.to_thread(recover_expired_runs)
+        except SQLAlchemyError:
+            logger.exception("Could not recover expired generation runs")
+        await asyncio.sleep(settings.llm.llm_checkpoint_seconds)
 
 
 async def deletion_worker() -> None:
@@ -36,13 +53,15 @@ async def deletion_worker() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Tie the deletion worker to the lifetime of the application."""
+    """Tie recovery tasks to the lifetime of the application."""
     async with asyncio.TaskGroup() as tasks:
-        worker = tasks.create_task(deletion_worker())
+        deletion = tasks.create_task(deletion_worker())
+        generation = tasks.create_task(generation_worker())
         try:
             yield
         finally:
-            worker.cancel()
+            deletion.cancel()
+            generation.cancel()
 
 
 app = FastAPI(openapi_url=None, lifespan=lifespan)
@@ -60,6 +79,8 @@ business_router = APIRouter(prefix="/api/v1", dependencies=[Depends(get_principa
 business_router.include_router(system_router)
 business_router.include_router(users_router)
 app.include_router(business_router)
+app.include_router(chat_router)
+app.include_router(llm_router)
 
 
 def main() -> None:

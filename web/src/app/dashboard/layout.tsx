@@ -1,0 +1,17 @@
+import type { ReactNode } from "react";
+import { logout } from "@/app/actions/logout";
+
+export default function DashboardLayout({ children }: { children: ReactNode }) {
+    return (
+        <>
+            <form
+                id="logout"
+                action={async () => {
+                    "use server";
+                    await logout();
+                }}
+            />
+            {children}
+        </>
+    );
+}

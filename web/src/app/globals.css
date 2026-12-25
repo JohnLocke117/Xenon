@@ -1,3 +1,50 @@
+@import "tailwindcss";
+@import "./theme.css";
+@import "tw-animate-css";
+@import "katex/dist/katex.min.css";
+
+@source "../../node_modules/streamdown/dist/*.js";
+@source "../../node_modules/@streamdown/code/dist/*.js";
+@source "../../node_modules/@streamdown/math/dist/*.js";
+
+@font-face {
+    font-family: "Avenir Next";
+    src: url("../../assets/fonts/AvenirNext-Regular.ttf") format("truetype");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-destructive: var(--destructive);
+    --color-success: var(--success);
+    --color-success-surface: var(--success-surface);
+    --radius-control: var(--xenon-control-radius);
+    --radius-surface: var(--xenon-surface-radius);
+    --radius-panel: var(--xenon-panel-radius);
+    --font-sans: var(--xenon-font);
+}
+
 body {
-    background-color: lightblue;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--xenon-font);
+}
+
+@layer base {
+    * {
+        border-color: var(--border);
+    }
 }
