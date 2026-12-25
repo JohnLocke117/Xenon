@@ -165,7 +165,7 @@ Local ARM64 and cluster-targeted `linux/amd64` image build verification is compl
 
 ## Stage A — Core LLM Workspace
 
-The core chat workflow is complete and verified with the mock provider, including regeneration, editing, and branch switching. Stage A continues with real model providers and advanced conversation features. [Core Chat Workflow](../Engineering/Core-Chat-Workflow.md)
+The core chat workflow includes streaming, editing, regeneration, and branch switching. Chat runs use the account’s active LLM configuration in both the dashboard and the public API. OpenRouter powers cloud chat, and the mock adapter supports local development. [Core Chat Workflow](../Engineering/Core-Chat-Workflow.md)
 
 ### A.1 — Basic chat experience
 
@@ -177,6 +177,7 @@ The core chat workflow is complete and verified with the mock provider, includin
 - [x] Conversation management with create, reopen, rename, archive, restore and permanent delete.
 - [x] Stop generation, save partial replies and recover interrupted runs.
 - [x] Retry an uncertain submission without creating a duplicate turn.
+- [x] Create conversations and submit streaming turns programmatically through the public API with a personal access token.
 - [x] Verify persistence, streaming, cancellation, branching, and deletion with PostgreSQL and end-to-end tests.
 - [x] Regenerate a reply, including a failed or stopped reply, on a new branch.
 - [x] Edit an earlier user message and stream a new reply while retaining the original conversation path.
@@ -184,14 +185,13 @@ The core chat workflow is complete and verified with the mock provider, includin
 
 ### A.2 — Model interoperability
 
-- [ ] Multiple LLM providers.
-- [ ] Cloud and local model support.
-- [x] Unified provider interface with a mock adapter and saved settings for each run.
-- [ ] Model selection.
-- [ ] Configurable inference parameters.
-- [ ] Custom API endpoints.
-- [ ] Bring your own API key (BYOK).
-- [ ] Model capability registry.
+- [x] OpenRouter cloud chat and a development-only mock adapter through a unified provider interface. Each run records its effective configuration.
+- [x] Responsive configuration cards in Settings with an Add New Configuration card, a shared dialog for creating and editing, and confirmed deletion.
+- [x] Show the active configuration in Settings, activate or deactivate it from its card, and switch configurations from the chat composer. Switching is paused while a response is in progress.
+- [x] Search the OpenRouter model catalog or enter a model ID manually. Show available capabilities, context and output limits, and pricing in the form.
+- [x] Configure temperature and maximum output tokens where supported.
+- [x] Bring your own OpenRouter API key, test the connection, and replace saved keys. Xenon encrypts saved keys on the server.
+- [ ] Additional cloud providers and local model support.
 
 ### A.3 — Advanced conversations
 
@@ -222,8 +222,7 @@ The core chat workflow is complete and verified with the mock provider, includin
 ### A.5 — Usage and observability
 
 - [x] Store run outcomes, measured latency, simulated token counts and mock cost in PostgreSQL.
-- [ ] Track token usage reported by real providers.
-- [ ] Track costs for real model requests.
+- [x] Store OpenRouter token usage and cost per run when the provider reports them.
 - [ ] Surface response latency metrics.
 - [ ] Request history.
 - [ ] Usage budgets.

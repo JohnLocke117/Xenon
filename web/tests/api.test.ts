@@ -1,15 +1,17 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as chatRoutes from "@/app/api/chats/[[...segments]]/route";
+import * as llmRoutes from "@/app/api/llm/[[...segments]]/route";
 import * as session from "@/app/api/session/route";
 import * as pats from "@/app/api/pats/route";
 import { DELETE } from "@/app/api/pats/[token_id]/route";
-import { chatRequest, patRequest, sessionId } from "@/lib/backend";
+import { chatRequest, llmRequest, patRequest, sessionId } from "@/lib/backend";
 import { resolveSession } from "@/lib/store";
 
 vi.mock("@/lib/backend", () => ({
     sessionId: vi.fn(),
     patRequest: vi.fn(),
     chatRequest: vi.fn(),
+    llmRequest: vi.fn(),
 }));
 vi.mock("@/lib/store", () => ({ resolveSession: vi.fn() }));
 vi.mock("@/lib/config", () => ({
@@ -250,4 +252,161 @@ test("chat proxy limits request bytes before forwarding and rejects unreadable b
     );
     expect(invalid.status).toBe(400);
     expect(chatRequest).not.toHaveBeenCalled();
+});
+
+const configurationId = "llmc_01988150ab0070008000000000000001";
+const settingsOrigin = "http://localhost:3000";
+const settingsJsonHeaders = {
+    Origin: settingsOrigin,
+    "Content-Type": "Application/JSON; charset=utf-8",
+};
+
+test.each([
+    ["GET", "providers"],
+    ["GET", "active"],
+    ["PUT", "active", '{"configuration_id":null}'],
+    ["GET", "configurations"],
+    [
+        "POST",
+        "configurations",
+        '{"name":"Work","provider":"openrouter","model":"openrouter/free","api_key":"fixture"}',
+    ],
+    ["GET", `configurations/${configurationId}`],
+    ["PATCH", `configurations/${configurationId}`, '{"version":1}'],
+    ["DELETE", `configurations/${configurationId}`],
+    [
+        "PUT",
+        `configurations/${configurationId}/credential`,
+        '{"api_key":"fixture"}',
+    ],
+    ["POST", "test-connection", '{"provider":"mock"}'],
+    ["GET", "models/openrouter"],
+    ["GET", "models/mock"],
+    ["GET", "models/openrouter/detail?model_id=openrouter%2Ffree"],
+] as const)(
+    "LLM settings proxy forwards %s %s",
+    async (method, path, body?: string) => {
+        const request = new Request(`${settingsOrigin}/api/llm/${path}`, {
+            method,
+            headers: settingsJsonHeaders,
+            body,
+        });
+        const segments = path.split("?")[0].split("/");
+        const successStatus =
+            method === "POST" && path === "configurations" ? 201 : 200;
+        vi.mocked(llmRequest).mockResolvedValue(
+            method === "DELETE"
+                ? new Response(null, { status: 204 })
+                : Response.json({ ok: true }, { status: successStatus })
+        );
+
+        const response = await llmRoutes[method](request, {
+            params: Promise.resolve({ segments }),
+        });
+
+        expect(llmRequest).toHaveBeenCalledExactlyOnceWith(
+            path,
+            method,
+            body,
+            request.signal
+        );
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        if (method === "DELETE") {
+            expect(response.status).toBe(204);
+            expect(response.body).toBeNull();
+            expect(response.headers.has("content-type")).toBe(false);
+        } else {
+            expect(response.status).toBe(successStatus);
+            expect(response.headers.get("content-type")).toBe(
+                "application/json"
+            );
+            expect(await response.json()).toEqual({ ok: true });
+        }
+    }
+);
+
+test.each([
+    { segments: undefined },
+    { segments: ["models", "unknown"] },
+    { segments: ["models", "openrouter", "unknown"] },
+    { segments: ["configurations", "invalid-id"] },
+    { segments: ["configurations", configurationId, "unknown"] },
+])(
+    "LLM settings proxy rejects unsupported path $segments",
+    async ({ segments }) => {
+        const response = await llmRoutes.GET(new Request(settingsOrigin), {
+            params: Promise.resolve({ segments }),
+        });
+        expect(response.status).toBe(404);
+        expect(llmRequest).not.toHaveBeenCalled();
+    }
+);
+
+test("LLM settings proxy rejects unsupported methods before forwarding", async () => {
+    const response = await llmRoutes.PUT(
+        new Request(settingsOrigin, { method: "PUT" }),
+        { params: Promise.resolve({ segments: ["providers"] }) }
+    );
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET");
+    expect(llmRequest).not.toHaveBeenCalled();
+});
+
+test.each<{
+    description: string;
+    headers: HeadersInit;
+    body: BodyInit;
+    status: number;
+}>([
+    {
+        description: "missing origin",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        status: 403,
+    },
+    {
+        description: "missing content type",
+        headers: { Origin: settingsOrigin },
+        body: "{}",
+        status: 415,
+    },
+    {
+        description: "oversized body",
+        headers: settingsJsonHeaders,
+        body: "x".repeat(16 * 1024 + 1),
+        status: 413,
+    },
+    {
+        description: "unreadable body",
+        headers: settingsJsonHeaders,
+        body: Uint8Array.of(0xff),
+        status: 400,
+    },
+])(
+    "LLM settings proxy rejects a request with $description",
+    async ({ headers, body, status }) => {
+        const response = await llmRoutes.POST(
+            new Request(settingsOrigin, { method: "POST", headers, body }),
+            { params: Promise.resolve({ segments: ["configurations"] }) }
+        );
+        expect(response.status).toBe(status);
+        expect(response.headers.get("content-type")).toBe(
+            "application/problem+json"
+        );
+        expect(llmRequest).not.toHaveBeenCalled();
+    }
+);
+
+test("LLM settings proxy returns a safe error when the backend is unavailable", async () => {
+    vi.mocked(llmRequest).mockRejectedValue(
+        new Error("Internal provider detail")
+    );
+    const response = await llmRoutes.GET(new Request(settingsOrigin), {
+        params: Promise.resolve({ segments: ["active"] }),
+    });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+        status: 502,
+        detail: "LLM settings are temporarily unavailable.",
+    });
 });

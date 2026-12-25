@@ -234,7 +234,7 @@ def verify(expire: str) -> None:
             in client.get(ui + "/dashboard/settings/pats").raise_for_status().text
         )
         assert (
-            "New configuration"
+            "Add New Configuration"
             in client.get(ui + "/dashboard/settings/llm-configurations")
             .raise_for_status()
             .text
@@ -259,9 +259,25 @@ def verify(expire: str) -> None:
             client.get(api, headers=pat_headers).raise_for_status().json()["email"]
             == email
         )
+        # Chat requires an active configuration for the signed-in account.
+        chat_origin = {"Origin": ui}
+        llm_url = ui + "/api/llm"
+        configuration = client.post(
+            llm_url + "/configurations",
+            headers=chat_origin,
+            json={"name": "Integration mock", "provider": "mock", "model": "mock"},
+        ).raise_for_status()
+        assert configuration.status_code == 201
+        configuration_id = configuration.json()["id"]
+        active = client.put(
+            llm_url + "/active",
+            headers=chat_origin,
+            json={"configuration_id": configuration_id},
+        ).raise_for_status()
+        assert active.json()["configuration"]["id"] == configuration_id
+
         # Exercise both the same-origin SSE proxy and public PAT gateway.
         chat_url = ui + "/api/chats"
-        chat_origin = {"Origin": ui}
         chat = client.post(
             chat_url, headers=chat_origin, json={"title": "Integration chat"}
         )
