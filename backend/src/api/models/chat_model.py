@@ -227,3 +227,37 @@ class MessagePage(BaseModel):
     leaf_id: str | None
     items: list[MessageView]
     next_cursor: str | None = None
+    newer_cursor: str | None = None
+
+
+class SearchHit(BaseModel):
+    """Describe a title or message match with its saved destination."""
+
+    chat_id: str
+    message_id: str | None
+    title: str
+    snippet: str
+    archived: bool
+
+
+class SearchPage(BaseModel):
+    """Page ranked chat search hits."""
+
+    items: list[SearchHit]
+    next_cursor: str | None = None
+
+
+class SearchPreview(BaseModel):
+    """Show an anchored section of a saved path without changing selection."""
+
+    chat: ChatView
+    history: MessagePage
+
+
+class SearchSelection(BaseModel):
+    """Continue from the path shown in a search preview."""
+
+    model_config = ConfigDict(extra="forbid")
+    match_id: MessageId
+    leaf_id: MessageId
+    expected_leaf_id: MessageId | None

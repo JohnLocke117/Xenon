@@ -60,6 +60,7 @@ class Chat(Timestamps, Base):
             use_alter=True,
         ),
         Index("ix_chat_activity", "last_activity_at", "id"),
+        Index("ix_chat_search", text("to_tsvector('simple', title)"), postgresql_using="gin"),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -90,6 +91,14 @@ class Message(Timestamps, Base):
         CheckConstraint("role IN ('user', 'assistant')", name="ck_message_role"),
         CheckConstraint("jsonb_typeof(content) = 'array'", name="ck_message_content"),
         Index("ix_message_parent", "chat_id", "parent_message_id"),
+        Index(
+            "ix_message_search",
+            text(
+                "jsonb_to_tsvector('simple', "
+                "jsonb_path_query_array(content, '$[*].text'), '[\"string\"]')"
+            ),
+            postgresql_using="gin",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)

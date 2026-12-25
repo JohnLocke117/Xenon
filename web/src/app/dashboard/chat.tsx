@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import {
     readChatList,
     type SavedChat,
 } from "@/lib/chat-client";
+import { ChatSearch } from "./chat-search";
 import { Conversation } from "./conversation";
 
 async function fetchList(
@@ -29,6 +30,8 @@ async function fetchList(
 export function Chat({ initialChatId }: { initialChatId: string | null }) {
     const router = useRouter();
     const [selected, setSelected] = useState(initialChatId);
+    const [searching, setSearching] = useState(false);
+    const [pathRevision, setPathRevision] = useState(0);
     const [chats, setChats] = useState<SavedChat[]>([]);
     const [archived, setArchived] = useState(false);
     const [cursor, setCursor] = useState<string | null>(null);
@@ -94,6 +97,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
 
     function select(id: string | null) {
         setSelected(id);
+        setSearching(false);
         setNotice("");
         const url = new URL(window.location.href);
         if (id) url.searchParams.set("chat", id);
@@ -134,6 +138,14 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                     onClick={() => void create()}
                 >
                     <Plus size={16} aria-hidden="true" /> New chat
+                </Button>
+                <Button
+                    className="w-full justify-start"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSearching(true)}
+                >
+                    <Search size={16} aria-hidden="true" /> Search conversations
                 </Button>
                 <label className="flex items-center gap-2 text-sm text-muted-foreground">
                     <input
@@ -193,16 +205,31 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                     </Button>
                 )}
             </aside>
-            <Conversation
-                key={selected ?? "none"}
-                chatId={selected}
-                onChanged={() => void refresh()}
-                onDeleted={() => {
-                    select(null);
-                    void refresh();
-                }}
-                reportError={reportError}
-            />
+            <div className="min-w-0">
+                {searching && (
+                    <ChatSearch
+                        onOpen={(id, continued) => {
+                            if (continued)
+                                setPathRevision((revision) => revision + 1);
+                            select(id);
+                        }}
+                        onClose={() => setSearching(false)}
+                        reportError={reportError}
+                    />
+                )}
+                <div hidden={searching}>
+                    <Conversation
+                        key={(selected ?? "none") + ":" + pathRevision}
+                        chatId={selected}
+                        onChanged={() => void refresh()}
+                        onDeleted={() => {
+                            select(null);
+                            void refresh();
+                        }}
+                        reportError={reportError}
+                    />
+                </div>
+            </div>
         </div>
     );
 }

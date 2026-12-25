@@ -48,6 +48,7 @@ export type ChatHistory = {
     leaf_id: string | null;
     items: ChatMessage[];
     next_cursor: string | null;
+    newer_cursor?: string | null;
 };
 
 type ChatEvent =
@@ -163,7 +164,39 @@ export function readHistory(value: unknown): ChatHistory {
         leaf_id: optionalString(data.leaf_id),
         items: data.items.map(readMessage),
         next_cursor: optionalString(data.next_cursor),
+        newer_cursor: optionalString(data.newer_cursor ?? null),
     };
+}
+
+export type SearchHit = {
+    chat_id: string;
+    message_id: string | null;
+    title: string;
+    snippet: string;
+    archived: boolean;
+};
+
+export function readSearchPage(value: unknown) {
+    const data = record(value);
+    if (!Array.isArray(data.items)) throw new Error("Invalid search results.");
+    const items: SearchHit[] = data.items.map((item: unknown) => {
+        const hit = record(item);
+        if (typeof hit.archived !== "boolean")
+            throw new Error("Invalid search result.");
+        return {
+            chat_id: string(hit.chat_id),
+            message_id: optionalString(hit.message_id),
+            title: string(hit.title),
+            snippet: string(hit.snippet),
+            archived: hit.archived,
+        };
+    });
+    return { items, next_cursor: optionalString(data.next_cursor) };
+}
+
+export function readSearchPreview(value: unknown) {
+    const data = record(value);
+    return { chat: readChat(data.chat), history: readHistory(data.history) };
 }
 
 export function isActive(run: ChatRun | null | undefined) {

@@ -7,6 +7,7 @@ from uuid import UUID
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi.responses import StreamingResponse
+from pydantic import AfterValidator
 from sqlalchemy.orm import Session
 from starlette.types import Send
 
@@ -21,15 +22,27 @@ from src.api.models.chat_model import (
     MessagePage,
     RunSubmission,
     RunView,
+    SearchPage,
+    SearchPreview,
+    SearchSelection,
+    validate_storable_text,
 )
 from src.api.public.deps import BearerToken, get_principal
 from src.auth.principal import Principal
+from src.config.chat_search import (
+    SEARCH_MAX_PAGE_SIZE,
+    SEARCH_PAGE_SIZE,
+    SEARCH_PREVIEW_MAX_PAGE_SIZE,
+    SEARCH_PREVIEW_PAGE_SIZE,
+    SEARCH_QUERY_CHARS,
+)
 from src.db.resource_id import parse_resource_id
 from src.db.session import get_db
 from src.exceptions.base import AppException
 from src.exceptions.exceptions import NotFoundError
 from src.services import chat as chats
 from src.services.chat_runs import admit_turn, owned_run, request_cancellation
+from src.services.chat_search import continue_hit, preview_hit, search_budget, search_chats
 from src.services.generation import stream_run
 
 router = APIRouter(prefix="/api/v1/chats", tags=["chats"])
@@ -120,6 +133,54 @@ def list_chats(
     """List chats owned by the current principal."""
     response.headers["Cache-Control"] = "no-store"
     return chats.list_chats(db, principal.user_id, archive, cursor, limit)
+
+
+@router.get("/search")
+def search(
+    response: Response,
+    principal: ChatPrincipal,
+    db: ChatSession,
+    q: Annotated[str, Query(max_length=SEARCH_QUERY_CHARS), AfterValidator(validate_storable_text)],
+    cursor: Cursor = None,
+    include_archived: bool = False,
+    limit: Annotated[int, Query(ge=1, le=SEARCH_MAX_PAGE_SIZE)] = SEARCH_PAGE_SIZE,
+) -> SearchPage:
+    """Find matching titles and messages within owned chats."""
+    response.headers["Cache-Control"] = "no-store"
+    with search_budget(db):
+        return search_chats(db, principal.user_id, q, include_archived, cursor, limit)
+
+
+@router.get("/{chat_id}/search-preview")
+def search_preview(
+    chat_id: str,
+    message_id: MessageId,
+    principal: ChatPrincipal,
+    db: ChatSession,
+    response: Response,
+    cursor: Cursor = None,
+    limit: Annotated[int, Query(ge=1, le=SEARCH_PREVIEW_MAX_PAGE_SIZE)] = SEARCH_PREVIEW_PAGE_SIZE,
+) -> SearchPreview:
+    """Open the saved path around a matching message."""
+    response.headers["Cache-Control"] = "no-store"
+    with search_budget(db):
+        chat = chats.owned_chat(db, principal.user_id, chat_key(chat_id))
+        return preview_hit(db, chat, parse_resource_id("msg", message_id), limit, cursor)
+
+
+@router.put("/{chat_id}/search-preview")
+def continue_search_preview(
+    chat_id: str,
+    body: SearchSelection,
+    response: Response,
+    principal: ChatPrincipal,
+    db: ChatSession,
+) -> ChatView:
+    """Make an explicitly chosen preview the chat's active path."""
+    with search_budget(db):
+        result = continue_hit(db, principal.user_id, chat_key(chat_id), body)
+        db.commit()
+    return chat_headers(response, result)
 
 
 @router.get("/{chat_id}")

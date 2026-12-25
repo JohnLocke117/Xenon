@@ -562,8 +562,10 @@ test("switches to a version's saved continuation and keeps the composer draft", 
     ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Next version" }));
     await screen.findByText("Saved Rome itinerary");
-    expect(document.activeElement).toBe(
-        screen.getByRole("group", { name: "Message versions" })
+    await waitFor(() =>
+        expect(document.activeElement).toBe(
+            screen.getByRole("group", { name: "Message versions" })
+        )
     );
     expect(screen.queryByText("Paris plan")).toBeNull();
     expect(screen.queryByText("Load earlier messages")).toBeNull();
@@ -675,3 +677,129 @@ test.each(["regenerate", "edit"] as const)(
         );
     }
 );
+
+test("search previews an older branch without selecting it and only continues on request", async () => {
+    const hit = {
+        chat_id: id,
+        message_id: userId,
+        title: "Rome",
+        snippet: "<img> museum tickets",
+        archived: false,
+    };
+    const previewPath = {
+        leaf_id: assistantId,
+        items: [message(userId, "Museum tickets")],
+        next_cursor: "older",
+        newer_cursor: "newer",
+    };
+    const fetcher = installFetch((path, options) => {
+        if (path.includes("/search?"))
+            return Response.json({ items: [hit], next_cursor: "more" });
+        if (path.endsWith("/search-preview") && options?.method === "PUT")
+            return Response.json({ ...saved, leaf_id: assistantId });
+        if (path.includes("cursor=newer")) {
+            return Response.json({
+                chat: saved,
+                history: {
+                    ...previewPath,
+                    items: [message(assistantId, "Later on this branch")],
+                },
+            });
+        }
+        if (path.includes("/search-preview?")) {
+            return Response.json({
+                chat: { ...saved, leaf_id: "msg_other" },
+                history: previewPath,
+            });
+        }
+    });
+    render(<Chat initialChatId={id} />);
+    fireEvent.click(
+        screen.getByRole("button", { name: "Search conversations" })
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "museum" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    const result = within(
+        await screen.findByRole("list", { name: "Search results" })
+    ).getByRole("button");
+    expect(within(result).getByText("<img> museum tickets")).toBeTruthy();
+    expect(result.querySelector("img")).toBeNull();
+    fireEvent.click(result);
+    await screen.findByText("Museum tickets");
+    await waitFor(() =>
+        expect(document.activeElement?.textContent).toContain("Museum tickets")
+    );
+    expect(
+        fetcher.mock.calls.some(([, options]) => options?.method === "PUT")
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Newer messages" }));
+    await screen.findByText("Later on this branch");
+    fireEvent.click(screen.getByRole("button", { name: "Back to results" }));
+    fireEvent.click(
+        within(
+            await screen.findByRole("list", { name: "Search results" })
+        ).getByRole("button")
+    );
+    fireEvent.click(
+        await screen.findByRole("button", { name: "Continue on this branch" })
+    );
+    await waitFor(() =>
+        expect(
+            screen.queryByRole("heading", { name: "Search conversations" })
+        ).toBeNull()
+    );
+    expect(fetcher).toHaveBeenCalledWith(
+        "/api/chats/" + id + "/search-preview",
+        expect.objectContaining({
+            method: "PUT",
+            body: JSON.stringify({
+                match_id: userId,
+                leaf_id: assistantId,
+                expected_leaf_id: "msg_other",
+            }),
+        })
+    );
+});
+
+test("includes archived results only when requested and opens a title hit", async () => {
+    const hit = {
+        chat_id: id,
+        message_id: null,
+        title: "Archived Rome",
+        snippet: "Archived Rome",
+        archived: true,
+    };
+    const fetcher = installFetch((path) => {
+        if (!path.includes("/search?")) return;
+        const params = new URL(path, "http://localhost").searchParams;
+        const included = params.get("include_archived") === "true";
+        return Response.json({
+            items: included && params.has("cursor") ? [hit] : [],
+            next_cursor: included && !params.has("cursor") ? "next" : null,
+        });
+    });
+    render(<Chat initialChatId={null} />);
+    fireEvent.click(
+        screen.getByRole("button", { name: "Search conversations" })
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "Rome" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByText("No conversations matched.");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Include archived" }));
+    fireEvent.click(
+        await screen.findByRole("button", { name: "More results" })
+    );
+    fireEvent.click(
+        within(
+            await screen.findByRole("list", { name: "Search results" })
+        ).getByRole("button")
+    );
+    await screen.findByRole("heading", { name: saved.title });
+    expect(
+        fetcher.mock.calls.some(([path]) => path.includes("search-preview"))
+    ).toBe(false);
+});

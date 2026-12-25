@@ -63,9 +63,12 @@ async function readChatBody(request: Request): Promise<string | null> {
 function allowedMethods(segments: string[]) {
     const [chat, resource, run, action] = segments;
     if (!chat) return ["GET", "POST"];
+    if (chat === "search" && segments.length === 1) return ["GET"];
     if (!chatId.test(chat)) return [];
     if (segments.length === 1) return ["GET", "PATCH", "DELETE"];
     if (segments.length === 2 && resource === "messages") return ["GET"];
+    if (segments.length === 2 && resource === "search-preview")
+        return ["GET", "PUT"];
     if (segments.length === 2 && resource === "runs") return ["POST"];
     if (segments.length === 2 && resource === "selection") return ["PUT"];
     if (resource !== "runs" || !run || !runId.test(run)) return [];
@@ -86,7 +89,10 @@ async function proxy(request: Request, context: Context) {
         });
 
     const hasBody =
-        method === "POST" || method === "PATCH" || segments[1] === "selection";
+        method === "POST" ||
+        method === "PATCH" ||
+        (method === "PUT" &&
+            ["selection", "search-preview"].includes(segments[1]));
     if (
         method !== "GET" &&
         request.headers.get("origin") !== new URL(config().web.url).origin

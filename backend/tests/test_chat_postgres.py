@@ -9,13 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import BoundedSemaphore
 from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 from uuid import uuid4
 
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, func, select, update
+from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
@@ -594,3 +595,204 @@ class ChatPostgresTests(unittest.TestCase):
                 ),
                 0,
             )
+
+    def test_search_preview_paginates_a_saved_branch_and_keeps_the_active_leaf(self) -> None:
+        """Find archived, historical messages without changing the conversation."""
+        chat_id = self.chat("Museum tickets")
+        first = events(self.send(chat_id, "search-start", turn("Museum tickets for Rome")))[-1][1]
+        old_leaf = first["output_message_id"]
+        for index in range(4):
+            old_leaf = events(
+                self.send(chat_id, f"follow-{index}", turn(f"Follow-up {index}", old_leaf))
+            )[-1][1]["output_message_id"]
+        alternate = events(
+            self.send(
+                chat_id,
+                "edited-search",
+                {
+                    **turn("Travel in Paris", old_leaf),
+                    "operation": "edit",
+                    "target_message_id": first["input_message_id"],
+                },
+            )
+        )[-1][1]["output_message_id"]
+        search_path = CHATS + "/search"
+        query = {"q": "museum tickets", "limit": 1}
+        result = self.client.get(search_path, headers=self.headers, params=query).raise_for_status()
+        result_page = result.json()
+        older = (
+            self.client.get(
+                search_path,
+                headers=self.headers,
+                params={**query, "cursor": result_page["next_cursor"]},
+            )
+            .raise_for_status()
+            .json()
+        )
+        hits = result_page["items"] + older["items"]
+        message_hit = next(hit for hit in hits if hit["message_id"])
+        self.assertEqual(message_hit["message_id"], first["input_message_id"])
+        self.assertIn("Museum tickets", message_hit["snippet"])
+        self.assertEqual(sum(hit["message_id"] is None for hit in hits), 1)
+        self.assertEqual(
+            self.client.get(search_path, headers=self.other_headers, params=query).json()["items"],
+            [],
+        )
+        endpoint = f"{CHATS}/{chat_id}/search-preview"
+        params = {"message_id": message_hit["message_id"], "limit": 2}
+        detail = (
+            self.client.get(endpoint, headers=self.headers, params=params).raise_for_status().json()
+        )
+        self.assertEqual(detail["chat"]["leaf_id"], alternate)
+        self.assertEqual(detail["history"]["leaf_id"], old_leaf)
+        self.assertEqual(detail["history"]["items"][0]["id"], first["input_message_id"])
+        self.assertIsNotNone(detail["history"]["newer_cursor"])
+        later = (
+            self.client.get(
+                endpoint,
+                headers=self.headers,
+                params={
+                    **params,
+                    "cursor": detail["history"]["newer_cursor"],
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        self.assertEqual(later["history"]["leaf_id"], old_leaf)
+        self.assertNotEqual(later["history"]["items"], detail["history"]["items"])
+
+        self.assertEqual(self.history(chat_id)["leaf_id"], alternate)
+        self.assertEqual(
+            self.client.get(endpoint, headers=self.other_headers, params=params).status_code, 404
+        )
+
+        body = {
+            "leaf_id": old_leaf,
+            "match_id": params["message_id"],
+            "expected_leaf_id": alternate,
+        }
+        invalid = self.client.put(
+            endpoint, headers=self.headers, json={**body, "leaf_id": alternate}
+        )
+        self.assertEqual(invalid.status_code, 404)
+        stale = self.client.put(
+            endpoint, headers=self.headers, json={**body, "expected_leaf_id": old_leaf}
+        )
+        self.assertEqual(stale.json()["code"], "stale_leaf")
+        self.assertEqual(
+            self.client.put(endpoint, headers=self.headers, json=body).json()["leaf_id"], old_leaf
+        )
+
+        chat_path = f"{CHATS}/{chat_id}"
+        profile = self.client.get(chat_path, headers=self.headers)
+        archived = self.client.patch(
+            chat_path,
+            headers={**self.headers, "If-Match": profile.headers["etag"]},
+            json={"archived": True, "title": "Renamed"},
+        )
+        self.assertEqual(archived.status_code, 200)
+        self.assertEqual(
+            self.client.get(search_path, headers=self.headers, params=query).json()["items"], []
+        )
+        included = (
+            self.client.get(
+                search_path, headers=self.headers, params={**query, "include_archived": True}
+            )
+            .raise_for_status()
+            .json()["items"]
+        )
+        self.assertEqual(len(included), 1)
+        self.assertEqual(included[0]["message_id"], params["message_id"])
+        self.assertTrue(included[0]["archived"])
+        self.assertEqual(self.client.delete(chat_path, headers=self.headers).status_code, 204)
+        self.assertEqual(
+            self.client.get(endpoint, headers=self.headers, params=params).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get(
+                search_path, headers=self.headers, params={**query, "include_archived": True}
+            ).json()["items"],
+            [],
+        )
+
+    def test_preview_during_generation_does_not_change_the_run(self) -> None:
+        """Allow reading during an active run and guard Continue."""
+        chat_id = self.chat()
+        with SessionLocal.begin() as db:
+            accepted, _ = admit_turn(
+                db,
+                self.owner,
+                parse_resource_id("chat", chat_id),
+                RunCreate.model_validate(turn("Searchable pending input")),
+                "preview-active",
+                LLMSettings(llm_provider="mock"),
+            )
+        path = f"{CHATS}/{chat_id}/search-preview"
+        result = (
+            self.client.get(
+                path,
+                headers=self.headers,
+                params={
+                    "message_id": accepted.input_message_id,
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        self.assertEqual(result["history"]["items"][-1]["run"]["status"], "pending")
+        rejected = self.client.put(
+            path,
+            headers=self.headers,
+            json={
+                "leaf_id": accepted.output_message_id,
+                "match_id": accepted.input_message_id,
+                "expected_leaf_id": accepted.output_message_id,
+            },
+        )
+        self.assertEqual(rejected.json()["code"], "generation_active")
+
+    def test_search_applies_rank_and_request_budgets(self) -> None:
+        """Limit candidate ranking, terms, response sizes, and concurrent requests."""
+        chat_id = self.chat("Museum tickets")
+        events(self.send(chat_id, "budget-message", turn("Museum tickets for Rome")))
+        path = CHATS + "/search"
+        with patch("src.services.chat_search.SEARCH_MAX_CANDIDATES", 1):
+            broad = self.client.get(path, headers=self.headers, params={"q": "museum"})
+        self.assertEqual(broad.status_code, 422)
+        self.assertEqual(broad.json()["code"], "search_too_broad")
+
+        too_many_terms = self.client.get(
+            path, headers=self.headers, params={"q": " ".join(str(i) for i in range(13))}
+        )
+        self.assertEqual(too_many_terms.json()["code"], "search_term_limit")
+        large_page = self.client.get(
+            path, headers=self.headers, params={"q": "museum", "limit": 26}
+        )
+        self.assertEqual(large_page.status_code, 422)
+        preview = self.client.get(
+            f"{CHATS}/{chat_id}/search-preview",
+            headers=self.headers,
+            params={"message_id": self.history(chat_id)["items"][0]["id"], "limit": 51},
+        )
+        self.assertEqual(preview.status_code, 422)
+
+        slots = BoundedSemaphore(1)
+        with slots, patch("src.services.chat_search.search_slots", slots):
+            busy = self.client.get(path, headers=self.headers, params={"q": "museum"})
+        self.assertEqual(busy.status_code, 429)
+        self.assertEqual(busy.json()["code"], "search_busy")
+        self.assertEqual(
+            self.client.get(path, headers=self.headers, params={"q": "museum"}).status_code, 200
+        )
+
+    def test_search_statement_timeout_releases_transaction_and_slot(self) -> None:
+        """Report a real PostgreSQL timeout and let the next query run."""
+        from src.services.chat_search import SearchTimeout, search_budget
+
+        with SessionLocal() as db:
+            with patch("src.services.chat_search.SEARCH_STATEMENT_TIMEOUT_MS", 25):
+                with self.assertRaises(SearchTimeout), search_budget(db):
+                    db.execute(text("SELECT pg_sleep(0.1)"))
+            with search_budget(db):
+                self.assertEqual(db.scalar(text("SELECT 1")), 1)

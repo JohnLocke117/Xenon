@@ -199,7 +199,9 @@ The core chat workflow is complete and verified with the mock provider, includin
 - [x] Switch versions beside a message and reopen the last viewed continuation after a reload.
 - [x] Make branch switching safe to retry and restore keyboard focus after a switch.
 - [x] Advance saved branch positions on ordinary sends through an index on chat and leaf.
-- [ ] Conversation search.
+- [x] Search titles and saved message text in PostgreSQL, with snippets and an option to include archived chats.
+- [x] Jump to matching messages in read-only branch previews, with an explicit action to continue on that branch.
+- [x] Bound search and preview work with candidate, page, concurrency, and database limits. Verify indexed search and broad-query handling on synthetic data.
 - [ ] Folders, tags and collections.
 - [ ] File and image attachments.
 - [ ] Custom instructions and system prompts.

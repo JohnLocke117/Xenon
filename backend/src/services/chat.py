@@ -398,9 +398,16 @@ def history(
         if anchor.chat_id != chat.id or (requested_leaf and anchor.leaf_id != leaf_id):
             raise InvalidCursor("Cursor does not match this conversation path")
         leaf_id, offset = anchor.leaf_id, anchor.offset
+    return history_window(db, chat.id, leaf_id, offset, limit)
+
+
+def history_window(
+    db: Session, chat_id: UUID, leaf_id: UUID | None, offset: int, limit: int
+) -> MessagePage:
+    """Read a bounded section of the path with cursors in both directions."""
     if leaf_id is None:
         return MessagePage(leaf_id=None, items=[])
-    path = ancestor_nodes(chat.id, leaf_id, limit + 1, offset)
+    path = ancestor_nodes(chat_id, leaf_id, limit + 1, offset)
     rows = db.execute(
         select(Message, GenerationRun)
         .join(path, Message.id == path.c.id)
@@ -411,7 +418,7 @@ def history(
     if not rows:
         raise NotFoundError("Conversation leaf not found")
     page = rows[:limit]
-    versions = message_versions(db, chat.id, [msg for msg, _ in page])
+    versions = message_versions(db, chat_id, [msg for msg, _ in page])
     items = [
         MessageView.model_validate(
             {
@@ -431,10 +438,20 @@ def history(
         for msg, run in reversed(page)
     ]
     next_cursor = (
-        encode_cursor(HistoryCursor(chat_id=chat.id, leaf_id=leaf_id, offset=offset + limit))
+        encode_cursor(HistoryCursor(chat_id=chat_id, leaf_id=leaf_id, offset=offset + limit))
         if len(rows) > limit
         else None
     )
+    newer_cursor = (
+        encode_cursor(
+            HistoryCursor(chat_id=chat_id, leaf_id=leaf_id, offset=max(0, offset - limit))
+        )
+        if offset
+        else None
+    )
     return MessagePage(
-        leaf_id=format_resource_id("msg", leaf_id), items=items, next_cursor=next_cursor
+        leaf_id=format_resource_id("msg", leaf_id),
+        items=items,
+        next_cursor=next_cursor,
+        newer_cursor=newer_cursor,
     )

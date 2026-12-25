@@ -325,6 +325,36 @@ def verify(expire: str) -> None:
         assert (
             edited["items"][0]["content"][0]["text"] == "Edited from the dashboard API"
         )
+        search = client.get(
+            chat_url + "/search", params={"q": "Hello Xenon"}
+        ).raise_for_status()
+        hit = next(
+            item
+            for item in search.json()["items"]
+            if item["message_id"] == history["items"][0]["id"]
+        )
+        assert "Hello Xenon" in hit["snippet"]
+        preview_url = f"{chat_url}/{chat_id}/search-preview"
+        preview = (
+            client.get(preview_url, params={"message_id": hit["message_id"]})
+            .raise_for_status()
+            .json()
+        )
+        assert preview["history"]["leaf_id"] == partial["leaf_id"]
+        assert (
+            client.get(public_chat, headers=pat_headers).json()["leaf_id"]
+            == edited["leaf_id"]
+        )
+        continued = client.put(
+            preview_url,
+            headers=chat_origin,
+            json={
+                "match_id": hit["message_id"],
+                "leaf_id": preview["history"]["leaf_id"],
+                "expected_leaf_id": edited["leaf_id"],
+            },
+        ).raise_for_status()
+        assert continued.json()["leaf_id"] == partial["leaf_id"]
         current = client.get(public_chat, headers=pat_headers).raise_for_status()
         renamed = client.patch(
             public_chat,

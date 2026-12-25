@@ -112,6 +112,35 @@ Both pending and running runs can end before output arrives. A committed Stop re
 
 The dashboard renders assistant Markdown with Streamdown and uses durable message IDs after acceptance. When an edit or regeneration is accepted, it keeps the visible messages shared with the new branch and shows the new reply as deltas arrive. It can start rendering without a second history request. After the run ends, it reloads the saved path with fresh version counts and pagination. It also reloads saved history after an early EOF or page refresh and polls while a saved run is active. Execution is request-scoped, so reopening a conversation reads committed output and status without reattaching to the original stream. [Run service](../../backend/src/services/chat_runs.py) · [Streaming service](../../backend/src/services/generation.py) · [Dashboard conversation](../../web/src/app/dashboard/conversation.tsx)
 
+## Conversation search
+
+Search covers titles and saved user and assistant message text across all branches of the caller’s chats. It searches active chats by default. **Include archived** expands the search and labels archived hits. Each hit has a plain-text snippet. A title hit opens the chat at its saved selection. The browser uses the same authenticated Next.js proxy as chat.
+
+`GET /api/v1/chats/search` accepts `q`, `include_archived`, `limit`, and `cursor`. Results are ordered by relevance with a deterministic tie-breaker. Pass the response’s `next_cursor` as `cursor` with the same query and archive filter.
+
+### Opening a match
+
+`GET /api/v1/chats/{chat_id}/search-preview?message_id=…` opens a read-only preview around the matching message. Xenon uses the active path if it contains the match. Otherwise it prefers a saved continuation that contains the match and falls back to the newest descendant leaf. The dashboard scrolls to and focuses the match, including messages beyond the newest history page. Request older or newer pages through the same preview endpoint with the matching message ID and the corresponding cursor. Browsing preserves the saved selection and any active run.
+
+**Continue on this branch** sends `match_id`, the preview’s `leaf_id`, and `expected_leaf_id` to `PUT /api/v1/chats/{chat_id}/search-preview`. Xenon verifies ownership and ancestry, checks for an active run, and records the branch change under the chat lock. A stale selection or a preview leaf that has gained new messages returns a conflict. Restore archived chats before composing.
+
+### PostgreSQL query plan and resource limits
+
+PostgreSQL uses GIN full-text indexes for titles and saved message text. The query applies ownership and archive filters before counting candidate hits. It reads at most 2,001 candidates to detect broad queries and ranks at most 2,000. It generates snippets only for the returned page. When a match is outside the active path, the preview resolves a valid saved continuation or fallback leaf in one query covering the matching subtree. [Search service](../../backend/src/services/chat_search.py) · [Search index migration](../../backend/alembic/versions/f8ce21aa93d0_chat_search.py)
+
+| Limit | Current setting |
+| --- | --- |
+| Search input | Up to 200 characters and 12 terms |
+| Search results | 20 by default, up to 25 per page |
+| Preview messages | 25 by default, up to 50 per page |
+| Snippets | Up to 320 characters |
+| Concurrent search operations | Four per API process, shared by search, preview reads and pagination, and Continue |
+| PostgreSQL transaction settings | 750 ms statement timeout, 150 ms lock timeout, and 2 MiB `work_mem` |
+
+Queries with too many terms or matches return `422` and ask for a narrower query. Exhausted search capacity returns `429`. A PostgreSQL statement or lock timeout returns `503`. [Search budget configuration](../../backend/src/config/chat_search.py)
+
+On a synthetic PostgreSQL dataset of 25,000 messages, selective searches used both GIN indexes. A broad query stopped at the 2,001-candidate probe and skipped ranking.
+
 ## Deployment and verification
 
 The FastAPI startup command applies the Alembic migrations before serving traffic. The chat schema is additive. The retired snapshot-based `/api/v1/chat` endpoint stored its transcript in the browser page, so there is no database conversation data to backfill. Account deletion uses the same ownership cascade as hard chat deletion. Archive is reversible metadata. A recoverable trash or soft-delete workflow is deferred.
