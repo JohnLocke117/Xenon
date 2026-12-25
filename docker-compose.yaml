@@ -21,7 +21,7 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0
-    command: ["start-dev", "--import-realm"]
+    command: ["start-dev", "--import-realm", "--spi-theme--static-max-age=3600"]
     depends_on:
       db: {condition: service_healthy}
     environment:
@@ -39,6 +39,13 @@ services:
       - "127.0.0.1:8081:8080"
     volumes:
       - ./infra/keycloak/xenon-realm.json:/opt/keycloak/data/import/xenon-realm.json:ro
+      - ./infra/keycloak/xenon-login/theme.properties:/opt/keycloak/themes/xenon/login/theme.properties:ro
+      - ./infra/keycloak/xenon-login/footer.ftl:/opt/keycloak/themes/xenon/login/footer.ftl:ro
+      - ./infra/keycloak/xenon-login/messages:/opt/keycloak/themes/xenon/login/messages:ro
+      - ./infra/keycloak/xenon-login/resources:/opt/keycloak/themes/xenon/login/resources/xenon:ro
+      - ./web/src/app/theme.css:/opt/keycloak/themes/xenon/login/resources/css/xenon-tokens.css:ro
+      - ./web/assets/fonts:/opt/keycloak/themes/xenon/login/resources/fonts:ro
+      - ./web/assets/images:/opt/keycloak/themes/xenon/login/resources/images:ro
 
   nginx:
     image: nginx:stable-alpine

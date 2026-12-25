@@ -59,6 +59,7 @@ def reconcile() -> None:
                     "revokeRefreshToken",
                     "refreshTokenMaxReuse",
                     "bruteForceProtected",
+                    "loginTheme",
                 )
             },
         ).raise_for_status()

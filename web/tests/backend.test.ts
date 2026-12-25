@@ -1,6 +1,12 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { getToken } from "next-auth/jwt";
-import { profile, provisionUser, patRequest, loadPATPage } from "@/lib/backend";
+import {
+    chatRequest,
+    profile,
+    provisionUser,
+    patRequest,
+    loadPATPage,
+} from "@/lib/backend";
 import { resolveSession, revoke } from "@/lib/store";
 
 vi.mock("server-only", () => ({}));
@@ -93,4 +99,35 @@ test("internal calls use BFF credentials and validate PAT identifiers", async ()
     expect((await loadPATPage()).now).toBeGreaterThan(0);
     vi.mocked(getToken).mockResolvedValueOnce(null);
     expect((await patRequest({ method: "GET" })).response.status).toBe(401);
+});
+
+test("chat proxy uses caller credentials and preserves abort and concurrency controls", async () => {
+    const controller = new AbortController();
+    const operation = {
+        path: "/chat_1/runs",
+        method: "POST",
+        headers: { "Idempotency-Key": "stable" },
+        body: "{}",
+        signal: controller.signal,
+        stream: true,
+    };
+    fetcher.mockResolvedValueOnce(Response.json({ status: "pending" }));
+    expect((await chatRequest(operation)).status).toBe(200);
+    expect(fetcher).toHaveBeenLastCalledWith(
+        "https://api.invalid/api/v1/chats/chat_1/runs",
+        expect.objectContaining({
+            signal: controller.signal,
+            headers: {
+                Authorization: "Bearer access",
+                "Content-Type": "application/json",
+                "Idempotency-Key": "stable",
+            },
+        })
+    );
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await chatRequest({ ...operation, method: "GET", stream: false });
+    expect(revoke).toHaveBeenCalledWith("session");
+    vi.mocked(resolveSession).mockResolvedValueOnce(null);
+    expect((await chatRequest(operation)).status).toBe(401);
+    expect(fetcher).toHaveBeenCalledTimes(2);
 });

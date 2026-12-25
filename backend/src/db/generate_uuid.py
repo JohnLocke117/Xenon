@@ -1,22 +1,8 @@
-"""
-Generate and return a prefixed UUIDv7 for resources generated
-in the application.
+"""Generate string IDs for tables that predate native UUID storage."""
 
-Currently, IDs are generated for:
-    - users
-"""
-
-import uuid
+from src.db.resource_id import ResourcePrefix, format_resource_id, new_resource_id
 
 
-def new_uuid(prefix: str) -> str:
-    """
-    Generates and Returns a prefixed UUIDv7, e.g., user_0199fhsa...
-
-    Args:
-        - prefix (str): String prefix for the ID
-
-    Returns:
-        - A string UUIDv7
-    """
-    return f"{prefix}_{uuid.uuid7().hex}"
+def new_uuid(prefix: ResourcePrefix) -> str:
+    """Generate a canonical typed UUIDv7 for a legacy string column."""
+    return format_resource_id(prefix, new_resource_id())

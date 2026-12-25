@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import html
+import json
 import re
 import secrets
 import subprocess
@@ -10,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 from uuid import UUID
 
 import httpx
@@ -75,16 +76,53 @@ def verify(expire: str) -> None:
     )
     assert new.status_code == 201, new.status_code
     subject = new.headers["location"].split("/")[-1]
-    try:
-        csrf = client.get(ui + "/api/auth/csrf").json()["csrfToken"]
-        page = client.post(
-            ui + "/api/auth/signin/keycloak",
-            data={"csrfToken": csrf, "callbackUrl": ui + "/dashboard"},
+
+    def open_keycloak(browser: httpx.Client, landing_path: str) -> httpx.Response:
+        landing = browser.get(ui + landing_path, follow_redirects=True)
+        assert landing.status_code == 200
+        assert landing.url.port == ui_url.port
+        assert "Continue with Keycloak" in landing.text
+        assert "Sign up" not in landing.text
+        assert 'type="password"' not in landing.text
+        form = re.search(
+            r'<form[^>]*id="keycloak-entry"[^>]*>(.*?)</form>', landing.text
+        )
+        assert form is not None
+        action = re.search(r'name="(\$ACTION_ID_[^"]+)"', form[1])
+        assert action is not None
+        assert 'name="intent" value="login"' in form[1]
+        return browser.post(
+            landing.url,
+            files={action[1]: (None, ""), "intent": (None, "login")},
+            headers={"Origin": ui},
             follow_redirects=True,
         )
+
+    try:
+        with httpx.Client(timeout=15, trust_env=False) as registration:
+            login = open_keycloak(registration, "/signup")
+            assert 'id="kc-form-login"' in login.text
+            switch_link = re.search(
+                r'id="kc-registration".*?<a href="([^"]+)"', login.text, re.DOTALL
+            )
+            assert switch_link is not None
+            for cookie in registration.cookies.jar:
+                cookie.secure = False
+            signup = registration.get(
+                urljoin(str(login.url), html.unescape(switch_link[1])),
+                follow_redirects=True,
+            )
+            assert signup.status_code == 200
+            assert 'id="kc-register-form"' in signup.text
+            assert "/xenon/auth.css" in signup.text
+
+        assert client.get(ui + "/").status_code == 200
+        page = open_keycloak(client, "/")
         assert page.url.host == "localhost" and page.url.port == issuer_url.port, (
             page.url.path
         )
+        assert 'id="kc-form-login"' in page.text
+        assert "/xenon/auth.css" in page.text
         action = html.unescape(re.search(r'<form[^>]*action="([^"]+)"', page.text)[1])
         assert action.startswith(issuer + "/")
         # Simulate browser secure-cookie handling for localhost only.
@@ -126,7 +164,9 @@ def verify(expire: str) -> None:
                 "code": parse_qs(urlsplit(code.headers["location"]).query)["code"][0],
             },
         ).json()
-        assert email in result.text, (result.status_code, result.url.path)
+        assert result.status_code == 200 and result.url.path == "/dashboard"
+        assert "Message Xenon" in result.text
+        assert email in client.get(ui + "/dashboard/settings").text
         assert client.get(ui + "/api/session").status_code == 200
         assert client.post(ui + "/api/session").status_code == 403
         assert (
@@ -145,7 +185,7 @@ def verify(expire: str) -> None:
             client.patch(api, headers=headers, json={"name": "Updated"}).json()["name"]
             == "Updated"
         )
-        assert "Updated" in client.get(ui + "/dashboard").text
+        assert 'value="Updated"' in client.get(ui + "/dashboard/settings").text
 
         def execute_fixture_sql(sql: str) -> None:
             """Update fixture data in the isolated database."""
@@ -186,7 +226,19 @@ def verify(expire: str) -> None:
             "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
         }
         assert client.post(pat_api, json=spec).status_code == 403
-        assert client.get(ui + "/dashboard/pats").status_code == 200
+        old_pat_page = client.get(ui + "/dashboard/pats")
+        assert old_pat_page.status_code in {307, 308}
+        assert old_pat_page.headers["location"] == "/dashboard/settings/pats"
+        assert (
+            "Create token"
+            in client.get(ui + "/dashboard/settings/pats").raise_for_status().text
+        )
+        assert (
+            "Add New Configuration"
+            in client.get(ui + "/dashboard/settings/llm-configurations")
+            .raise_for_status()
+            .text
+        )
 
         def issue_pat() -> tuple[str, dict[str, str]]:
             created = client.post(pat_api, headers=mutation, json=spec)
@@ -207,6 +259,179 @@ def verify(expire: str) -> None:
             client.get(api, headers=pat_headers).raise_for_status().json()["email"]
             == email
         )
+        # Chat requires an active configuration for the signed-in account.
+        chat_origin = {"Origin": ui}
+        llm_url = ui + "/api/llm"
+        configuration = client.post(
+            llm_url + "/configurations",
+            headers=chat_origin,
+            json={"name": "Integration mock", "provider": "mock", "model": "mock"},
+        ).raise_for_status()
+        assert configuration.status_code == 201
+        configuration_id = configuration.json()["id"]
+        active = client.put(
+            llm_url + "/active",
+            headers=chat_origin,
+            json={"configuration_id": configuration_id},
+        ).raise_for_status()
+        assert active.json()["configuration"]["id"] == configuration_id
+
+        # Exercise both the same-origin SSE proxy and public PAT gateway.
+        chat_url = ui + "/api/chats"
+        chat = client.post(
+            chat_url, headers=chat_origin, json={"title": "Integration chat"}
+        )
+        assert chat.status_code == 201
+        chat_id = chat.json()["id"]
+        body = {
+            "expected_leaf_id": None,
+            "content": [{"type": "text", "text": "Hello Xenon"}],
+        }
+        run_key = "integration-turn"
+        with client.stream(
+            "POST",
+            f"{chat_url}/{chat_id}/runs",
+            headers=chat_origin | {"Idempotency-Key": run_key},
+            json=body,
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            lines = list(response.iter_lines())
+            assert "event: accepted" in lines
+            assert "event: delta" in lines
+            assert "event: terminal" in lines
+        public_chat = gateway + f"/api/v1/chats/{chat_id}"
+        replay = client.post(
+            public_chat + "/runs",
+            headers=pat_headers | {"Idempotency-Key": run_key},
+            json=body,
+        )
+        assert replay.status_code == 200 and replay.json()["status"] == "completed"
+        history = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        assert [message["role"] for message in history["items"]] == [
+            "user",
+            "assistant",
+        ]
+        follow_up = {**body, "expected_leaf_id": history["leaf_id"]}
+        with client.stream(
+            "POST",
+            f"{chat_url}/{chat_id}/runs",
+            headers=chat_origin | {"Idempotency-Key": "integration-stop"},
+            json=follow_up,
+        ) as response:
+            assert response.status_code == 200
+            frames = response.iter_lines()
+            assert next(frames) == "event: accepted"
+            accepted = json.loads(next(frames).removeprefix("data: "))
+            for line in frames:
+                if line == "event: delta":
+                    path = f"{chat_url}/{chat_id}/runs/{accepted['id']}/cancellation"
+                    stopped = client.put(path, headers=chat_origin).raise_for_status()
+                    assert stopped.json()["cancellation_requested"]
+                    break
+            else:
+                raise AssertionError("The follow-up did not stream a delta")
+            for line in frames:
+                if line == "event: terminal":
+                    terminal = json.loads(next(frames).removeprefix("data: "))
+                    assert terminal["status"] == "cancelled"
+                    break
+            else:
+                raise AssertionError("The stopped run did not emit a terminal event")
+        partial = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        assert partial["items"][-1]["run"]["status"] == "cancelled"
+        assert partial["items"][-1]["content"][0]["text"]
+        original_reply = history["items"][-1]["id"]
+        alternate = client.post(
+            public_chat + "/runs",
+            headers=pat_headers | {"Idempotency-Key": "integration-regenerate"},
+            json={
+                "operation": "regenerate",
+                "target_message_id": original_reply,
+                "expected_leaf_id": partial["leaf_id"],
+            },
+        ).raise_for_status()
+        assert "event: terminal" in alternate.text
+        alternative_path = (
+            client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        )
+        assert len(alternative_path["items"]) == 2
+        assert (
+            alternative_path["items"][-1]["versions"]["previous_id"] == original_reply
+        )
+        selection = f"{chat_url}/{chat_id}/selection"
+        restored = client.put(
+            selection,
+            headers=chat_origin,
+            json={
+                "version_id": original_reply,
+                "expected_leaf_id": alternative_path["leaf_id"],
+            },
+        ).raise_for_status()
+        assert restored.json()["leaf_id"] == partial["leaf_id"]
+        edit = client.post(
+            f"{chat_url}/{chat_id}/runs",
+            headers=chat_origin | {"Idempotency-Key": "integration-edit"},
+            json={
+                "operation": "edit",
+                "target_message_id": history["items"][0]["id"],
+                "expected_leaf_id": partial["leaf_id"],
+                "content": [{"type": "text", "text": "Edited from the dashboard API"}],
+            },
+        ).raise_for_status()
+        assert "event: terminal" in edit.text
+        edited = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
+        assert (
+            edited["items"][0]["versions"]["previous_id"] == history["items"][0]["id"]
+        )
+        assert (
+            edited["items"][0]["content"][0]["text"] == "Edited from the dashboard API"
+        )
+        search = client.get(
+            chat_url + "/search", params={"q": "Hello Xenon"}
+        ).raise_for_status()
+        hit = next(
+            item
+            for item in search.json()["items"]
+            if item["message_id"] == history["items"][0]["id"]
+        )
+        assert "Hello Xenon" in hit["snippet"]
+        preview_url = f"{chat_url}/{chat_id}/search-preview"
+        preview = (
+            client.get(preview_url, params={"message_id": hit["message_id"]})
+            .raise_for_status()
+            .json()
+        )
+        assert preview["history"]["leaf_id"] == partial["leaf_id"]
+        assert (
+            client.get(public_chat, headers=pat_headers).json()["leaf_id"]
+            == edited["leaf_id"]
+        )
+        continued = client.put(
+            preview_url,
+            headers=chat_origin,
+            json={
+                "match_id": hit["message_id"],
+                "leaf_id": preview["history"]["leaf_id"],
+                "expected_leaf_id": edited["leaf_id"],
+            },
+        ).raise_for_status()
+        assert continued.json()["leaf_id"] == partial["leaf_id"]
+        current = client.get(public_chat, headers=pat_headers).raise_for_status()
+        renamed = client.patch(
+            public_chat,
+            headers=pat_headers | {"If-Match": current.headers["etag"]},
+            json={"title": "Saved integration chat"},
+        )
+        assert renamed.status_code == 200
+        assert (
+            client.delete(f"{chat_url}/{chat_id}", headers=chat_origin).status_code
+            == 204
+        )
+        assert client.get(public_chat, headers=pat_headers).status_code == 404
+        legacy = client.post(gateway + "/api/v1/chat", headers=pat_headers, json={})
+        assert legacy.status_code == 404
+
         assert client.delete(api, headers=pat_headers).status_code == 401
         execute_fixture_sql(
             f"UPDATE users SET role='admin' WHERE keycloak_subject='{UUID(subject)}'"
@@ -236,8 +461,10 @@ def verify(expire: str) -> None:
 
         advance("access_expires_at")
         with ThreadPoolExecutor(max_workers=3) as executor:
-            responses = list(executor.map(client.get, [ui + "/dashboard"] * 3))
-            assert all("Updated" in r.text for r in responses)
+            responses = list(executor.map(client.get, [ui + "/dashboard/settings"] * 3))
+            assert all(
+                r.status_code == 200 and 'value="Updated"' in r.text for r in responses
+            )
         sessions = users + "/" + subject + "/sessions"
         assert client.get(sessions, headers=authorization).raise_for_status().json()
         advance(expire)

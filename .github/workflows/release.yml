@@ -71,11 +71,11 @@ jobs:
           app-id: ${{ vars.DEPLOYMENTS_APP_ID }}
           private-key: ${{ secrets.DEPLOYMENTS_APP_PRIVATE_KEY }}
           owner: JohnLocke117
-          repositories: Project-Halo-Deployments
+          repositories: Project-Project-Halo-Deployments
       - name: Check out Deployments
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          repository: JohnLocke117/Project-Halo-Deployments
+          repository: JohnLocke117/Project-Project-Halo-Deployments
           ref: main
           path: deployments
           token: ${{ steps.app-token.outputs.token }}

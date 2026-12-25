@@ -1,15 +1,18 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { AuthLanding } from "./auth/landing";
+import { authIntent, type AuthQuery } from "./auth/intent";
 
-export default function Home() {
-    return (
-        <main>
-            <h1>Hello, Xenon!</h1>
-            <button type="button">
-                <Link href="/signup">Sign Up</Link>
-            </button>
-            <button type="button">
-                <Link href="/login">Login</Link>
-            </button>
-        </main>
-    );
+export const metadata = { title: "Access Xenon" };
+
+export default async function Home({
+    searchParams,
+}: {
+    searchParams: Promise<AuthQuery>;
+}) {
+    const intent = authIntent(await searchParams);
+    const reauthenticate = intent === "expired" || intent === "reauth";
+    if (!reauthenticate && (await auth())) redirect("/dashboard");
+
+    return <AuthLanding intent={intent} />;
 }

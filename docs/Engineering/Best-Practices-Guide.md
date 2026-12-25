@@ -17,7 +17,7 @@ This document contains the best practices and rules to be followed throughout th
 7. Use structured logging instead of `print()` statements.
 8. Catch specific exceptions, log them appropriately, and avoid swallowing errors.
 9. Every Function/Class must have a docstring explaining its purpose.
-10. Use automated tooling: (`Ruff`) to enforce formatting, linting and type checking.
+10. Use Ruff for formatting and linting and mypy for type checking.
 
 
 ----
@@ -29,7 +29,7 @@ This document contains the best practices and rules to be followed throughout th
 4. Prefer functions by default. Introduce classes only when modelling stateful objects or abstractions.
 5. Model our domain using explicit types instead of loosely typed objects.
 6. Never duplicate type definitions. Reuse existing types through composition (`Pick`, `Omit`, `Partial`, `Record`, etc.).
-7. Load all configuration through a central configuration module. Never hardcode configuration values.
+7. Load deployment configuration and secrets through a central configuration module. UI constants and design tokens may live with the code that owns them.
 8. Follow consistent naming conventions:
     - `camelCase` for variables/functions
     - `PascalCase` for types, interfaces, classes and React components
@@ -57,7 +57,7 @@ This document contains the best practices and rules to be followed throughout th
 6. Use appropriate HTTP status codes.
 7. Validate all request payloads before reaching business logic.
 8. Return structured error responses with machine-readable error codes.
-9. Never expose internal implementation details (database IDs, stack traces, SQL errors).
+9. Never expose internal implementation details such as stack traces, SQL errors or private database identifiers. Public resource identifiers may be exposed when needed by the API; they do not replace authorization checks.
 10. Make endpoints idempotent where HTTP semantics require it.
 11. Support pagination for collection endpoints.
 12. Version APIs explicitly (`/api/v1/...`) once they become public.
@@ -107,3 +107,12 @@ refactor: Code changes that neither fix a bug nor add a feature
 
 chore: Updates to build tasks, package dependencies, or .gitignore
 ```
+
+---
+## Frontend practices
+
+1. Use semantic HTML and accessible components. Give controls accessible names, maintain visible keyboard focus, and support keyboard navigation and sufficient contrast.
+2. Design layouts for narrow and wide screens without hiding essential actions or causing unintended horizontal scrolling.
+3. Reuse shared design tokens and components. Keep generated or copied UI components in the repository, review their changes, and avoid unnecessary dependencies.
+4. Test meaningful user behavior, including errors and authorization boundaries. Run the relevant type, lint, format, build and test checks for the change.
+5. Keep secrets and privileged operations on the server. Preserve existing session and authorization checks when changing UI flows.

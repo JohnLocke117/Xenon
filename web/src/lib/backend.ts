@@ -19,7 +19,9 @@ async function request(
     access: string,
     path: string,
     method: string,
-    body?: string
+    body?: string,
+    signal?: AbortSignal,
+    forwardedHeaders?: Record<string, string>
 ) {
     const web = config().web;
     return fetch(web.backend_url + path, {
@@ -27,6 +29,7 @@ async function request(
         headers: {
             Authorization: "Bearer " + access,
             "Content-Type": "application/json",
+            ...forwardedHeaders,
             ...(path.startsWith("/auth/")
                 ? { "X-BFF-Service-Token": secret("BFF_SERVICE_TOKEN") }
                 : {}),
@@ -34,7 +37,7 @@ async function request(
         body,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(web.timeout_seconds * 1000),
+        signal: signal ?? AbortSignal.timeout(web.timeout_seconds * 1000),
     });
 }
 export async function provisionUser(access: string): Promise<XenonUser> {
@@ -100,4 +103,58 @@ export async function patRequest(operation: PATRequest) {
 export async function loadPATPage() {
     const result = await patRequest({ method: "GET" });
     return { ...result, now: Date.now() };
+}
+
+type ChatOperation = {
+    path: string;
+    method: string;
+    body?: string;
+    headers: Record<string, string>;
+    signal: AbortSignal;
+    stream: boolean;
+};
+
+export async function chatRequest(operation: ChatOperation) {
+    const id = await sessionId();
+    const session = id && (await resolveSession(id, "access"));
+    if (!session) return new Response(null, { status: 401 });
+    const signal = operation.stream
+        ? operation.signal
+        : AbortSignal.any([
+              operation.signal,
+              AbortSignal.timeout(config().web.timeout_seconds * 1000),
+          ]);
+    const response = await request(
+        session.access,
+        "/api/v1/chats" + operation.path,
+        operation.method,
+        operation.body,
+        signal,
+        operation.headers
+    );
+    if (response.status === 401) await revoke(id);
+    return response;
+}
+
+export async function llmRequest(
+    path: string,
+    method: string,
+    body: string | undefined,
+    signal: AbortSignal
+) {
+    const id = await sessionId();
+    const session = id && (await resolveSession(id, "access"));
+    if (!session) return new Response(null, { status: 401 });
+    const response = await request(
+        session.access,
+        "/api/v1/llm/" + path,
+        method,
+        body,
+        AbortSignal.any([
+            signal,
+            AbortSignal.timeout(config().web.timeout_seconds * 1000),
+        ])
+    );
+    if (response.status === 401) await revoke(id);
+    return response;
 }

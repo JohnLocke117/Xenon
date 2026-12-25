@@ -15,6 +15,8 @@ cp -n web/.env.example web/.env.local
 
 Fill the blanks with independent values from `openssl rand -hex 32`, except that `BFF_SERVICE_TOKEN` must have the **same** value in `backend/.env` and `web/.env.local`. Keep all three files private and out of Git. `infra/.env` owns infrastructure credentials, including the database and Keycloak client secrets shared with applications. The applications read only their required settings; each service file contains its own application secrets. Process environment variables override file values. Next.js also loads its own environment files, so remove stale overrides when migrating.
 
+To save OpenRouter configurations, set `LLM_CREDENTIAL_KEY` in `backend/.env` before starting the backend. For a new installation, generate this key with `openssl rand -base64 32`. Keep the same key and version for existing saved credentials. Restart the local backend after changing its environment, or recreate the backend container if using the Compose app profile. **Test connection** can succeed before credential storage is configured because it only checks the OpenRouter key.
+
 **Existing installations:** Copy each value from the old root `.env` to its corresponding new file. In particular, preserve all database passwords, Keycloak client secrets, `AUTH_SECRET`, `SESSION_ENCRYPTION_KEY`, and the shared BFF token. Keep the old root file until migration is verified, then remove it securely. Do not generate replacements for existing credentials without coordinating the affected systems. PostgreSQL bootstrap credentials do not change existing database roles. See [existing installations](README.md#existing-installations).
 
 Compose commands must use `--env-file infra/.env`: this selects the file used to interpolate infrastructure credentials. The app profile also reads `backend/.env` and `web/.env.local` into their respective containers. Do not put infrastructure credentials in the application files.
@@ -30,6 +32,8 @@ docker compose --env-file infra/.env up -d db keycloak nginx
 All five services are defined in [docker-compose.yaml](docker-compose.yaml). This command starts only PostgreSQL, Keycloak and Nginx. Plain `docker compose --env-file infra/.env up -d` starts the same three services by default. Wait for PostgreSQL to report healthy in `docker compose --env-file infra/.env ps` before starting the backend. The API and UI run locally.
 
 Keycloak imports the [realm definition](infra/keycloak/xenon-realm.json) on first startup. Nginx reads its [gateway configuration](infra/nginx/api.conf) directly. There is no configuration generation step. For changes to an existing realm, see [existing installations](README.md#existing-installations).
+
+Compose mounts the Xenon login theme into Keycloak. If the realm already exists, start the updated container and set **Login theme** to **xenon** under **Realm settings → Themes** for the Xenon realm. The existing [realm reconciliation command](README.md#existing-installations) also applies this setting and updates the managed client configuration.
 
 ### 2. Backend terminal
 
@@ -47,7 +51,7 @@ cd web
 npm run dev
 ```
 
-Next.js starts the session expiry worker. Open [Xenon](http://localhost:3000). Keycloak may take a little longer to start on the first run. Wait until [realm discovery](http://localhost:8081/realms/xenon/.well-known/openid-configuration) returns JSON before signing in.
+Next.js starts the session expiry worker. Open [Xenon](http://localhost:3000) to see the Xenon sign-in page. **Continue with Keycloak** opens the login form. Select **Sign up** on that form to start registration. Keycloak may take a little longer to start on the first run. Wait until [realm discovery](http://localhost:8081/realms/xenon/.well-known/openid-configuration) returns JSON before signing in.
 
 | Service | Local address |
 | --- | --- |

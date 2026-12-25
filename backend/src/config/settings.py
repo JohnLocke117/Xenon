@@ -1,15 +1,16 @@
 """Central configuration for the API and Alembic."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 from .config_models import Config
+from .llm import LLMSettings
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -22,6 +23,8 @@ class Secrets(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+    LLM_CREDENTIAL_KEY: SecretStr | None = Field(default=None, repr=False)
+    LLM_CREDENTIAL_KEY_VERSION: str = Field(default="v1", pattern=r"^[a-zA-Z0-9_-]{1,32}$")
     DB_PASSWORD: str = Field(min_length=1, repr=False)
     BFF_SERVICE_TOKEN: str = Field(min_length=32, repr=False)
     KEYCLOAK_MANAGEMENT_CLIENT_SECRET: str = Field(min_length=32, repr=False)
@@ -33,6 +36,7 @@ class Settings:
 
     config: Config
     secrets: Secrets
+    llm: LLMSettings = field(default_factory=LLMSettings)
 
     @property
     def database_url(self) -> str:
@@ -57,7 +61,11 @@ def load_config() -> Config:
     return Config.model_validate(raw)
 
 
-settings = Settings(config=load_config(), secrets=Secrets())
+settings = Settings(
+    config=load_config(),
+    secrets=Secrets(),
+    llm=LLMSettings(_env_file=ROOT / "backend/.env"),
+)
 
 
 def get_settings() -> Settings:
