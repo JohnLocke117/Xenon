@@ -23,6 +23,16 @@ vi.mock("streamdown", () => ({
     Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
+// jsdom exposes the dialog element without implementing modal methods.
+Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+        this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+        this.open = false;
+    },
+});
+
 afterEach(() => {
     cleanup();
     window.history.replaceState(null, "", "/");
@@ -154,11 +164,22 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
         output.send("delta", { text: "Saved partial" });
     });
     await screen.findByText("Saved partial");
-    fireEvent.click(screen.getByRole("button", { name: "Hide conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
+    const rail = within(screen.getByRole("navigation", { name: "Workspace" }));
+    expect(rail.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(
-        screen.queryByRole("complementary", { name: "Saved conversations" })
-    ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show conversations" }));
+        rail.getByRole("button", { name: "Search conversations" })
+    ).toBeTruthy();
+    expect(
+        rail.getByRole("link", { name: "Settings" }).getAttribute("href")
+    ).toBe("/dashboard/settings");
+    fireEvent.click(rail.getByRole("button", { name: "Expand sidebar" }));
+    expect(
+        rail
+            .getByRole("button", { name: saved.title })
+            .getAttribute("aria-current")
+    ).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await screen.findByText("Stopping response…");
     persisted = [
@@ -281,9 +302,22 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     let chat = saved;
     const fetcher = installFetch((path, options) => {
         if (path.startsWith("/api/chats?")) {
-            const filter = path.includes("archive=archived");
             return Response.json({
-                items: !!chat.archived_at === filter ? [chat] : [],
+                items: chat.archived_at ? [] : [chat],
+                next_cursor: null,
+            });
+        }
+        if (path.includes("/search?")) {
+            return Response.json({
+                items: [
+                    {
+                        chat_id: id,
+                        message_id: null,
+                        title: chat.title,
+                        snippet: chat.title,
+                        archived: true,
+                    },
+                ],
                 next_cursor: null,
             });
         }
@@ -324,10 +358,26 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     );
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     await screen.findByRole("button", { name: "Restore" });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Archived chats" }));
-    await within(screen.getByRole("complementary")).findByRole("button", {
-        name: "Project notes",
+    const sidebar = within(
+        screen.getByRole("navigation", { name: "Workspace" })
+    );
+    expect(sidebar.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(
+        sidebar.getByRole("button", { name: "Search conversations" })
+    );
+    const search = within(
+        screen.getByRole("dialog", { name: "Search conversations" })
+    );
+    fireEvent.change(search.getByRole("searchbox"), {
+        target: { value: "Project notes" },
     });
+    fireEvent.click(search.getByRole("checkbox", { name: "Archived Chats" }));
+    fireEvent.click(
+        within(
+            await search.findByRole("list", { name: "Search results" })
+        ).getByRole("button")
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     await screen.findByRole("button", { name: "Archive" });
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -376,6 +426,95 @@ test("pages the chat list and prepends older conversation messages", async () =>
             screen.getByRole("list", { name: "Chat messages" })
         ).getAllByRole("listitem")[0].textContent
     ).toContain("Earlier question");
+});
+
+test("loads more chats from the history scroller and retries failed pages", async () => {
+    const older = { ...saved, id: "older", title: "Older chat" };
+    let inView: () => void = () => {};
+    let root: Element | Document | null | undefined;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+            constructor(
+                callback: IntersectionObserverCallback,
+                options: IntersectionObserverInit
+            ) {
+                root = options.root;
+                inView = () =>
+                    callback(
+                        [{ isIntersecting: true } as IntersectionObserverEntry],
+                        this as unknown as IntersectionObserver
+                    );
+            }
+            observe() {}
+            disconnect = disconnect;
+        }
+    );
+    let attempts = 0;
+    installFetch((path) => {
+        if (path.includes("cursor=older")) {
+            attempts += 1;
+            return attempts === 1
+                ? new Response(null, { status: 503 })
+                : Response.json({ items: [saved, older], next_cursor: null });
+        }
+        if (path.startsWith("/api/chats?"))
+            return Response.json({ items: [saved], next_cursor: "older" });
+    });
+
+    render(<Chat initialChatId={null} profileName="Alice" />);
+    const current = await screen.findByRole("button", { name: saved.title });
+    const history = screen.getByRole("region", { name: "Conversations" });
+    expect(root).toBeInstanceOf(HTMLDivElement);
+    expect(history.contains(root as HTMLDivElement)).toBe(true);
+    act(() => {
+        inView();
+        inView();
+    });
+    const retry = await screen.findByRole("button", {
+        name: "Retry loading more chats",
+    });
+    expect(attempts).toBe(1);
+    expect(current.isConnected).toBe(true);
+    fireEvent.click(retry);
+    await screen.findByRole("button", { name: older.title });
+    expect(screen.getAllByRole("button", { name: saved.title })).toHaveLength(
+        1
+    );
+    expect(screen.queryByRole("button", { name: "More chats" })).toBeNull();
+
+    const scroller = root as HTMLDivElement;
+    scroller.scrollTop = 50;
+    fireEvent.scroll(scroller);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    scroller.scrollTop = 0;
+    expect(screen.queryByRole("button", { name: older.title })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(screen.getByRole("button", { name: older.title })).toBeTruthy();
+    expect(scroller.scrollTop).toBe(50);
+});
+
+test("opens the profile logout menu and returns keyboard focus on Escape", async () => {
+    installFetch(() => undefined, []);
+    render(
+        <>
+            <form id="logout" />
+            <Chat initialChatId={null} profileName="Alice" />
+        </>
+    );
+    await screen.findByText("No saved conversations yet.");
+    const profile = screen.getByRole("button", { name: "User profile: Alice" });
+    expect(profile.textContent).toBe("Alice");
+    fireEvent.click(profile);
+    const logout = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Log out",
+    });
+    expect(logout.form?.id).toBe("logout");
+    expect(document.activeElement).toBe(logout);
+    fireEvent.keyDown(logout, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+    expect(document.activeElement).toBe(profile);
 });
 
 test("reloads durable output when the stream ends before a terminal event", async () => {
@@ -789,10 +928,14 @@ test("search previews an older branch without selecting it and only continues on
     fireEvent.click(
         screen.getByRole("button", { name: "Search conversations" })
     );
-    fireEvent.change(screen.getByRole("searchbox"), {
+    const search = within(
+        screen.getByRole("dialog", { name: "Search conversations" })
+    );
+    const input = search.getByRole("searchbox");
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, {
         target: { value: "museum" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     const result = within(
         await screen.findByRole("list", { name: "Search results" })
     ).getByRole("button");
@@ -835,7 +978,110 @@ test("search previews an older branch without selecting it and only continues on
     );
 });
 
-test("includes archived results only when requested and opens a title hit", async () => {
+test("shows recent chats immediately and retains them while Archive loads", async () => {
+    const archived = {
+        ...saved,
+        id: "archived-chat",
+        title: "Older project",
+        archived_at: "2026-01-01",
+    };
+    let resolveArchive!: (response: Response) => void;
+    const archiveResponse = new Promise<Response>((resolve) => {
+        resolveArchive = resolve;
+    });
+    const fetcher = installFetch((path) => {
+        if (path === "/api/chats?archive=archived") return archiveResponse;
+    });
+
+    render(<Chat initialChatId={null} />);
+    await screen.findByRole("button", { name: saved.title });
+    fireEvent.click(
+        screen.getByRole("button", { name: "Search conversations" })
+    );
+    const overlay = screen.getByRole("dialog", {
+        name: "Search conversations",
+    });
+    const search = within(overlay);
+    const recent = search.getByRole("list", { name: "Recent conversations" });
+    expect(
+        within(recent).getByRole("button", { name: saved.title })
+    ).toBeTruthy();
+    expect(
+        fetcher.mock.calls.filter(([path]) => path.startsWith("/api/chats?"))
+    ).toHaveLength(1);
+
+    const archive = search.getByRole("checkbox", {
+        name: "Archived Chats",
+    });
+    fireEvent.click(archive);
+    expect(search.getByRole("list", { name: "Recent conversations" })).toBe(
+        recent
+    );
+    expect(
+        within(recent).getByRole("button", { name: saved.title })
+    ).toBeTruthy();
+
+    await act(async () => {
+        resolveArchive(Response.json({ items: [archived], next_cursor: null }));
+    });
+    const archivedRow = await search.findByRole("button", {
+        name: /Older project/,
+    });
+    expect(within(archivedRow).getByText("Archived")).toBeTruthy();
+    expect(search.queryByRole("button", { name: saved.title })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Search conversations" })).toBe(
+        overlay
+    );
+
+    fireEvent.click(archive);
+    expect(search.queryByRole("button", { name: /Older project/ })).toBeNull();
+    expect(search.getByRole("button", { name: saved.title })).toBeTruthy();
+});
+
+test("debounces typed queries and restores recent conversations when cleared", async () => {
+    const searchTerms: string[] = [];
+    installFetch((path) => {
+        if (!path.includes("/search?")) return;
+        const params = new URL(path, "http://localhost").searchParams;
+        expect(params.get("prefix")).toBe("true");
+        searchTerms.push(params.get("q") ?? "");
+        return Response.json({
+            items: [
+                {
+                    chat_id: id,
+                    message_id: null,
+                    title: "Rome itinerary",
+                    snippet: "Rome itinerary",
+                    archived: false,
+                },
+            ],
+            next_cursor: null,
+        });
+    });
+    render(<Chat initialChatId={null} />);
+    await screen.findByRole("button", { name: saved.title });
+    fireEvent.click(
+        screen.getByRole("button", { name: "Search conversations" })
+    );
+    const search = within(
+        screen.getByRole("dialog", { name: "Search conversations" })
+    );
+    const input = search.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "Ro" } });
+    fireEvent.change(input, { target: { value: "Rome" } });
+    expect(searchTerms).toEqual([]);
+    await search.findByRole("button", { name: "Rome itinerary" });
+    expect(searchTerms).toEqual(["Rome"]);
+
+    fireEvent.change(input, { target: { value: "another query" } });
+    fireEvent.click(search.getByRole("button", { name: "Clear search" }));
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(document.activeElement).toBe(input);
+    expect(search.getByRole("button", { name: saved.title })).toBeTruthy();
+    expect(search.queryByRole("button", { name: "Rome itinerary" })).toBeNull();
+});
+
+test("searches only archived chats when requested and opens a title hit", async () => {
     const hit = {
         chat_id: id,
         message_id: null,
@@ -846,7 +1092,7 @@ test("includes archived results only when requested and opens a title hit", asyn
     const fetcher = installFetch((path) => {
         if (!path.includes("/search?")) return;
         const params = new URL(path, "http://localhost").searchParams;
-        const included = params.get("include_archived") === "true";
+        const included = params.get("archive") === "archived";
         return Response.json({
             items: included && params.has("cursor") ? [hit] : [],
             next_cursor: included && !params.has("cursor") ? "next" : null,
@@ -859,9 +1105,8 @@ test("includes archived results only when requested and opens a title hit", asyn
     fireEvent.change(screen.getByRole("searchbox"), {
         target: { value: "Rome" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     await screen.findByText("No conversations matched.");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Include archived" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Archived Chats" }));
     fireEvent.click(
         await screen.findByRole("button", { name: "More results" })
     );

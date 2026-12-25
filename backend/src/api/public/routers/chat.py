@@ -143,12 +143,15 @@ def search(
     q: Annotated[str, Query(max_length=SEARCH_QUERY_CHARS), AfterValidator(validate_storable_text)],
     cursor: Cursor = None,
     include_archived: bool = False,
+    archive: Literal["active", "archived", "all"] | None = None,
+    prefix: bool = False,
     limit: Annotated[int, Query(ge=1, le=SEARCH_MAX_PAGE_SIZE)] = SEARCH_PAGE_SIZE,
 ) -> SearchPage:
     """Find matching titles and messages within owned chats."""
     response.headers["Cache-Control"] = "no-store"
     with search_budget(db):
-        return search_chats(db, principal.user_id, q, include_archived, cursor, limit)
+        scope = archive or ("all" if include_archived else "active")
+        return search_chats(db, principal.user_id, q, scope, cursor, limit, prefix=prefix)
 
 
 @router.get("/{chat_id}/search-preview")

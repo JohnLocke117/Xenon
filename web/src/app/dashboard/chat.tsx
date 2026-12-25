@@ -1,16 +1,6 @@
 "use client";
 
-import {
-    Archive,
-    LogOut,
-    MessageSquare,
-    PanelLeft,
-    Plus,
-    Search,
-    Settings2,
-    X,
-} from "lucide-react";
-import Link from "next/link";
+import { MessageSquare, PanelLeft, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
     useCallback,
@@ -29,17 +19,13 @@ import {
     readChatList,
     type SavedChat,
 } from "@/lib/chat-client";
+import { cn } from "@/lib/utils";
+import { SidebarAccount } from "./sidebar-account";
 import { ChatSearch } from "./chat-search";
 import { Conversation } from "./conversation";
 
-async function fetchList(
-    archived: boolean,
-    signal: AbortSignal,
-    next?: string
-) {
-    const query = new URLSearchParams({
-        archive: archived ? "archived" : "active",
-    });
+async function fetchList(signal: AbortSignal, next?: string) {
+    const query = new URLSearchParams({ archive: "active" });
     if (next) query.set("cursor", next);
     const response = await chatFetch("?" + query, { signal });
     return readChatList(await response.json());
@@ -57,7 +43,13 @@ function isDesktopLayout() {
 }
 const initialDesktopLayout = () => true;
 
-export function Chat({ initialChatId }: { initialChatId: string | null }) {
+export function Chat({
+    initialChatId,
+    profileName = "Account",
+}: {
+    initialChatId: string | null;
+    profileName?: string;
+}) {
     const router = useRouter();
     const desktop = useSyncExternalStore(
         subscribeToLayout,
@@ -70,13 +62,21 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     const [searching, setSearching] = useState(false);
     const [pathRevision, setPathRevision] = useState(0);
     const [chats, setChats] = useState<SavedChat[]>([]);
-    const [archived, setArchived] = useState(false);
     const [cursor, setCursor] = useState<string | null>(null);
     const [notice, setNotice] = useState("");
+    const [pageNotice, setPageNotice] = useState("");
+    const [createNotice, setCreateNotice] = useState("");
     const [creating, setCreating] = useState(false);
-    const [loadedArchive, setLoadedArchive] = useState<boolean | null>(null);
+    const [loaded, setLoaded] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const listing = useRef<AbortController | null>(null);
+    const searchTrigger = useRef<HTMLButtonElement>(null);
+    const drawerTrigger = useRef<HTMLButtonElement>(null);
+    const historyScroller = useRef<HTMLDivElement>(null);
+    const historyEnd = useRef<HTMLDivElement>(null);
+    const historyScrollTop = useRef(0);
+    const expanded = !desktop || historyExpanded;
+    const historyVisible = desktop ? historyExpanded : drawerOpen;
 
     const reportError = useCallback(
         (error: unknown) => {
@@ -94,7 +94,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
             listing.current?.abort();
             const request = new AbortController();
             listing.current = request;
-            return fetchList(archived, request.signal, next)
+            return fetchList(request.signal, next)
                 .then((page) => {
                     if (request.signal.aborted) return;
                     setChats((items) =>
@@ -110,14 +110,28 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                               ]
                             : page.items
                     );
-                    setCursor(page.next_cursor);
-                    setLoadedArchive(archived);
+                    setCursor(
+                        page.next_cursor === next ? null : page.next_cursor
+                    );
+                    setLoaded(true);
+                    if (!next) {
+                        setNotice("");
+                        setPageNotice("");
+                    }
                 })
                 .catch((error: unknown) => {
-                    if (!request.signal.aborted) setNotice(reportError(error));
+                    if (request.signal.aborted) return;
+                    const message = reportError(error);
+                    if (next) setPageNotice(message);
+                    else setNotice(message);
+                })
+                .finally(() => {
+                    if (listing.current !== request) return;
+                    listing.current = null;
+                    setLoadingMore(false);
                 });
         },
-        [archived, reportError]
+        [reportError]
     );
 
     useEffect(() => {
@@ -125,11 +139,69 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
         return () => listing.current?.abort();
     }, [refresh]);
 
+    useEffect(() => {
+        const scroller = historyScroller.current;
+        if (historyVisible && scroller) {
+            scroller.scrollTop = historyScrollTop.current;
+        }
+    }, [desktop, historyVisible]);
+
+    const loadMore = useCallback(() => {
+        if (!cursor || listing.current) return;
+        setLoadingMore(true);
+        setPageNotice("");
+        void refresh(cursor);
+    }, [cursor, refresh]);
+
+    useEffect(() => {
+        const root = historyScroller.current;
+        const end = historyEnd.current;
+        if (
+            searching ||
+            !historyVisible ||
+            !root ||
+            !end ||
+            !cursor ||
+            notice ||
+            pageNotice ||
+            loadingMore ||
+            typeof IntersectionObserver === "undefined"
+        )
+            return;
+
+        let observing = true;
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (
+                    observing &&
+                    entries.some((entry) => entry.isIntersecting)
+                ) {
+                    loadMore();
+                }
+            },
+            { root, rootMargin: "0px 0px 96px 0px" }
+        );
+        observer.observe(end);
+        return () => {
+            observing = false;
+            observer.disconnect();
+        };
+    }, [
+        cursor,
+        desktop,
+        historyVisible,
+        loadingMore,
+        notice,
+        pageNotice,
+        loadMore,
+        searching,
+    ]);
+
     function select(id: string | null) {
         setSelected(id);
         setSearching(false);
         setDrawerOpen(false);
-        setNotice("");
+        setCreateNotice("");
         const url = new URL(window.location.href);
         if (id) url.searchParams.set("chat", id);
         else url.searchParams.delete("chat");
@@ -137,7 +209,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
     }
 
     async function create() {
-        setNotice("");
+        setCreateNotice("");
         setCreating(true);
         try {
             const response = await chatFetch("", {
@@ -147,91 +219,153 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
             });
             const chat = readChat(await response.json());
             select(chat.id);
-            if (archived) setArchived(false);
-            else void refresh();
+            void refresh();
         } catch (error: unknown) {
-            setNotice(reportError(error));
+            setCreateNotice(reportError(error));
         } finally {
             setCreating(false);
         }
     }
 
+    const actionStyle =
+        "relative h-11 w-full justify-start gap-0 overflow-hidden rounded-full p-0";
+    const labelStyle = cn(
+        "min-w-0 truncate pe-2 motion-safe:transition-opacity",
+        expanded ? "opacity-100 motion-safe:delay-75" : "opacity-0"
+    );
     const sidebar = (
-        <>
-            <div className="flex h-16 shrink-0 items-center justify-between gap-3 px-4">
-                <span className="flex items-center gap-2 text-[1.1rem] font-semibold tracking-tight">
-                    {!desktop && <XenonIcon size={22} />}
-                    Xenon
-                </span>
+        <nav aria-label="Workspace" className="flex h-full min-h-0 flex-col">
+            <div className="flex shrink-0 items-center justify-between border-b px-[9px] py-2">
+                {desktop ? (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        className={cn("group", actionStyle)}
+                        aria-label={
+                            expanded ? "Collapse sidebar" : "Expand sidebar"
+                        }
+                        title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+                        aria-expanded={expanded}
+                        aria-controls="saved-conversations"
+                        onClick={() => setHistoryExpanded((open) => !open)}
+                    >
+                        <span className="relative grid size-11 shrink-0 place-items-center">
+                            <XenonIcon
+                                size={24}
+                                className={cn(
+                                    "motion-safe:transition-opacity",
+                                    !expanded &&
+                                        "group-hover:opacity-0 group-focus-visible:opacity-0"
+                                )}
+                            />
+                            <PanelLeft
+                                size={19}
+                                aria-hidden="true"
+                                className={cn(
+                                    "absolute opacity-0 motion-safe:transition-opacity",
+                                    !expanded &&
+                                        "group-hover:opacity-100 group-focus-visible:opacity-100"
+                                )}
+                            />
+                        </span>
+                        <span
+                            className={cn(
+                                labelStyle,
+                                "text-base font-semibold tracking-tight"
+                            )}
+                        >
+                            Xenon
+                        </span>
+                        <PanelLeft
+                            size={17}
+                            aria-hidden="true"
+                            className={cn(
+                                "ms-auto me-3 shrink-0 opacity-0 motion-safe:transition-opacity",
+                                expanded &&
+                                    "group-hover:opacity-100 group-focus-visible:opacity-100"
+                            )}
+                        />
+                    </Button>
+                ) : (
+                    <>
+                        <span className="flex items-center gap-2.5 ps-3 text-base font-semibold tracking-tight">
+                            <XenonIcon size={24} /> Xenon
+                        </span>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="rounded-full"
+                            aria-label="Close navigation"
+                            onClick={() => setDrawerOpen(false)}
+                        >
+                            <X size={18} aria-hidden="true" />
+                        </Button>
+                    </>
+                )}
+            </div>
+            <div className="grid shrink-0 gap-1 px-[9px] py-3">
                 <Button
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={
-                        desktop ? "Collapse sidebar" : "Close navigation"
-                    }
-                    onClick={() => {
-                        if (desktop) {
-                            document.getElementById("history-toggle")?.focus();
-                            setHistoryExpanded(false);
-                        } else {
-                            setDrawerOpen(false);
-                        }
-                    }}
-                >
-                    {desktop ? (
-                        <PanelLeft size={17} aria-hidden="true" />
-                    ) : (
-                        <X size={18} aria-hidden="true" />
-                    )}
-                </Button>
-            </div>
-            <div className="grid shrink-0 gap-2 px-4">
-                <Button
-                    className="justify-start rounded-full"
+                    className={actionStyle}
+                    aria-label={creating ? "Creating chat…" : "New chat"}
+                    title={expanded ? undefined : "New chat"}
                     disabled={creating}
                     onClick={() => void create()}
                 >
-                    <Plus size={17} aria-hidden="true" />{" "}
-                    {creating ? "Creating chat…" : "New chat"}
+                    <span className="grid size-11 shrink-0 place-items-center">
+                        <Plus size={18} aria-hidden="true" />
+                    </span>
+                    <span className={labelStyle}>
+                        {creating ? "Creating chat…" : "New chat"}
+                    </span>
                 </Button>
                 <Button
-                    className="justify-start rounded-full text-muted-foreground"
-                    variant="outline"
+                    ref={searchTrigger}
+                    type="button"
+                    className={cn(actionStyle, searching && "bg-card")}
+                    variant="ghost"
+                    aria-label="Search conversations"
+                    aria-haspopup="dialog"
+                    title={expanded ? undefined : "Search conversations"}
                     onClick={() => {
                         setSearching(true);
                         setDrawerOpen(false);
                     }}
                 >
-                    <Search size={16} aria-hidden="true" /> Search conversations
+                    <span className="grid size-11 shrink-0 place-items-center">
+                        <Search size={17} aria-hidden="true" />
+                    </span>
+                    <span className={labelStyle}>Search conversations</span>
                 </Button>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col pt-6">
-                <div className="mb-2 flex items-center justify-between gap-2 px-4">
-                    <h2 className="text-sm font-semibold">
-                        {archived ? "Archive" : "Conversations"}
-                    </h2>
-                    <label
-                        className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-accent has-checked:bg-accent has-checked:text-foreground has-focus-visible:outline-2 has-focus-visible:outline-ring"
-                        title="Archived chats"
-                    >
-                        <Archive size={16} aria-hidden="true" />
-                        <input
-                            className="sr-only"
-                            type="checkbox"
-                            aria-label="Archived chats"
-                            checked={archived}
-                            onChange={(event) => {
-                                setArchived(event.target.checked);
-                                setChats([]);
-                                setCursor(null);
-                                setLoadedArchive(null);
-                                setNotice("");
-                            }}
-                        />
-                    </label>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+            <section
+                id="saved-conversations"
+                aria-labelledby="saved-conversations-heading"
+                aria-hidden={!expanded || undefined}
+                inert={!expanded}
+                className={cn(
+                    "flex min-h-0 flex-1 flex-col border-t pt-3 motion-safe:transition-opacity motion-safe:duration-150",
+                    expanded
+                        ? "opacity-100 motion-safe:delay-75"
+                        : "pointer-events-none opacity-0"
+                )}
+            >
+                <h2
+                    id="saved-conversations-heading"
+                    className="mb-2 truncate px-6 text-xs font-semibold text-muted-foreground"
+                >
+                    Conversations
+                </h2>
+                <div
+                    ref={historyScroller}
+                    className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-3"
+                    onScroll={(event) => {
+                        if (historyVisible)
+                            historyScrollTop.current =
+                                event.currentTarget.scrollTop;
+                    }}
+                >
                     {notice ? (
                         <div className="space-y-1">
                             <p
@@ -245,13 +379,14 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                                 size="sm"
                                 onClick={() => {
                                     setNotice("");
+                                    setLoaded(false);
                                     void refresh();
                                 }}
                             >
                                 Refresh conversations
                             </Button>
                         </div>
-                    ) : loadedArchive !== archived ? (
+                    ) : !loaded ? (
                         <p
                             role="status"
                             className="px-2 text-sm text-muted-foreground"
@@ -261,9 +396,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                     ) : (
                         chats.length === 0 && (
                             <p className="px-2 text-sm text-muted-foreground">
-                                {archived
-                                    ? "No archived conversations."
-                                    : "No saved conversations yet."}
+                                No saved conversations yet.
                             </p>
                         )
                     )}
@@ -272,7 +405,7 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                             {chats.map((item) => (
                                 <li key={item.id}>
                                     <Button
-                                        className="w-full justify-start"
+                                        className="h-9 w-full justify-start px-3 aria-current:bg-card"
                                         variant="selection"
                                         aria-current={
                                             item.id === selected
@@ -294,101 +427,53 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                             ))}
                         </ul>
                     )}
-                    {cursor && (
-                        <Button
-                            className="mt-2"
-                            variant="ghost"
-                            disabled={loadingMore}
-                            onClick={() => {
-                                setLoadingMore(true);
-                                void refresh(cursor).finally(() =>
-                                    setLoadingMore(false)
-                                );
-                            }}
+                    {pageNotice && (
+                        <p
+                            role="alert"
+                            className="px-3 pt-2 text-sm text-destructive"
                         >
-                            {loadingMore ? "Loading more chats…" : "More chats"}
-                        </Button>
+                            {pageNotice}
+                        </p>
+                    )}
+                    {cursor && !notice && (
+                        <>
+                            <Button
+                                type="button"
+                                className="mt-2"
+                                variant="ghost"
+                                size="sm"
+                                disabled={loadingMore}
+                                onClick={loadMore}
+                            >
+                                {loadingMore
+                                    ? "Loading more chats…"
+                                    : pageNotice
+                                      ? "Retry loading more chats"
+                                      : "More chats"}
+                            </Button>
+                            <div
+                                ref={historyEnd}
+                                aria-hidden="true"
+                                className="h-px"
+                            />
+                        </>
                     )}
                 </div>
-            </div>
-            {!desktop && (
-                <nav
-                    aria-label="Workspace"
-                    className="grid shrink-0 gap-1 border-t p-3"
-                >
-                    <Button asChild variant="ghost" className="justify-start">
-                        <Link href="/dashboard/settings">
-                            <Settings2 size={17} aria-hidden="true" /> Settings
-                        </Link>
-                    </Button>
-                    <Button
-                        form="logout"
-                        type="submit"
-                        variant="ghost"
-                        className="justify-start"
-                    >
-                        <LogOut size={17} aria-hidden="true" /> Log out
-                    </Button>
-                </nav>
-            )}
-        </>
+            </section>
+            <SidebarAccount expanded={expanded} profileName={profileName} />
+        </nav>
     );
 
     return (
-        <main className="chat-workspace flex h-dvh min-w-0 bg-background text-foreground md:p-3">
-            <nav
-                aria-label="Workspace"
-                className="hidden w-14 shrink-0 flex-col items-center gap-2 py-3 md:flex"
-            >
-                <XenonIcon size={30} className="mb-5" />
-                <Button
-                    id="history-toggle"
-                    type="button"
-                    variant="selection"
-                    size="icon"
-                    title="Conversations"
-                    aria-label={
-                        historyExpanded
-                            ? "Hide conversations"
-                            : "Show conversations"
-                    }
-                    aria-expanded={historyExpanded}
-                    aria-controls="saved-conversations"
-                    onClick={() => setHistoryExpanded((open) => !open)}
-                >
-                    <MessageSquare size={19} aria-hidden="true" />
-                </Button>
-                <Button
-                    asChild
-                    variant="selection"
-                    size="icon"
-                    className="mt-auto"
-                >
-                    <Link
-                        href="/dashboard/settings"
-                        aria-label="Settings"
-                        title="Settings"
-                    >
-                        <Settings2 size={19} aria-hidden="true" />
-                    </Link>
-                </Button>
-                <Button
-                    form="logout"
-                    type="submit"
-                    variant="selection"
-                    size="icon"
-                    aria-label="Log out"
-                    title="Log out"
-                >
-                    <LogOut size={18} aria-hidden="true" />
-                </Button>
-            </nav>
+        <main className="chat-workspace flex h-dvh min-w-0 bg-background text-foreground md:gap-3 md:p-3">
             {desktop ? (
                 <aside
-                    id="saved-conversations"
-                    aria-label="Saved conversations"
-                    hidden={!historyExpanded}
-                    className="hidden w-60 shrink-0 flex-col md:flex lg:w-64 [&[hidden]]:hidden"
+                    className={cn(
+                        "hidden min-h-0 shrink-0 border border-card bg-muted md:block motion-safe:transition-[width,border-radius] motion-safe:duration-200 motion-safe:ease-out",
+                        expanded
+                            ? "w-64 rounded-panel lg:w-72"
+                            : "w-16 rounded-[2rem]"
+                    )}
                 >
                     {sidebar}
                 </aside>
@@ -398,18 +483,15 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                     label="Workspace navigation"
                     open={drawerOpen}
                     onClose={() => setDrawerOpen(false)}
+                    className="bg-muted"
                 >
-                    <aside
-                        aria-label="Saved conversations"
-                        className="flex h-full flex-col"
-                    >
-                        {sidebar}
-                    </aside>
+                    {sidebar}
                 </Drawer>
             )}
             <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:rounded-panel md:border">
                 <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 sm:px-5">
                     <Button
+                        ref={drawerTrigger}
                         type="button"
                         variant="ghost"
                         size="icon"
@@ -429,24 +511,15 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                         Chat
                     </span>
                 </header>
-                {searching && (
-                    <div className="min-h-0 flex-1 overflow-y-auto">
-                        <div className="mx-auto max-w-3xl p-4 sm:p-8">
-                            <ChatSearch
-                                onOpen={(id, continued) => {
-                                    if (continued)
-                                        setPathRevision(
-                                            (revision) => revision + 1
-                                        );
-                                    select(id);
-                                }}
-                                onClose={() => setSearching(false)}
-                                reportError={reportError}
-                            />
-                        </div>
-                    </div>
+                {createNotice && (
+                    <p
+                        role="alert"
+                        className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+                    >
+                        {createNotice}
+                    </p>
                 )}
-                <div hidden={searching} className="min-h-0 flex-1">
+                <div className="min-h-0 flex-1">
                     <Conversation
                         key={(selected ?? "none") + ":" + pathRevision}
                         chatId={selected}
@@ -461,6 +534,35 @@ export function Chat({ initialChatId }: { initialChatId: string | null }) {
                     />
                 </div>
             </div>
+            {searching && (
+                <ChatSearch
+                    recent={{
+                        items: chats,
+                        cursor,
+                        loading: (!loaded && !notice) || loadingMore,
+                        error: notice || pageNotice,
+                        onMore: loadMore,
+                        onRetry: () => {
+                            setNotice("");
+                            setLoaded(false);
+                            void refresh();
+                        },
+                    }}
+                    onOpen={(id, continued) => {
+                        if (continued)
+                            setPathRevision((revision) => revision + 1);
+                        select(id);
+                    }}
+                    onClose={() => {
+                        setSearching(false);
+                        (desktop
+                            ? searchTrigger
+                            : drawerTrigger
+                        ).current?.focus();
+                    }}
+                    reportError={reportError}
+                />
+            )}
         </main>
     );
 }

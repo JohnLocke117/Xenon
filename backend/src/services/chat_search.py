@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from hashlib import sha256
 from threading import BoundedSemaphore
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, FiniteFloat
@@ -103,16 +104,27 @@ def search_budget(db: Session) -> Iterator[None]:
         search_slots.release()
 
 
+# Serialize normalized lexemes before adding operators so input remains plain text.
+SEARCH_TERMS = text("""
+SELECT numnode(plain.terms), CASE WHEN :prefix THEN (
+    SELECT string_agg(CAST(array_to_tsvector(ARRAY[lexeme]) AS text) || ':*', ' & ')
+      FROM unnest(tsvector_to_array(to_tsvector('simple', :query))) AS words(lexeme)
+) ELSE CAST(plain.terms AS text) END
+  FROM (SELECT plainto_tsquery('simple', :query) AS terms) AS plain
+""")
+
+
 # Check a bounded set of matches before ranking. Broad queries return no partial ranking.
 # Match the indexed expressions in the migration and compute snippets only for the page.
 SEARCH = text("""
 WITH query AS MATERIALIZED (
-    SELECT plainto_tsquery('simple', :query) AS terms
+    SELECT CAST(:terms AS tsquery) AS terms
 ), owned AS NOT MATERIALIZED (
     SELECT chat.id, chat.title, chat.archived_at
       FROM chat JOIN resource ON resource.id = chat.id
      WHERE resource.kind = 'chat' AND resource.owner_user_id = :owner
-       AND (:archived OR chat.archived_at IS NULL)
+       AND (:include_archived OR chat.archived_at IS NULL)
+       AND (NOT :archived_only OR chat.archived_at IS NOT NULL)
 ), hits AS MATERIALIZED (
     SELECT id AS chat_id, id AS hit_id, false AS message_hit
       FROM owned
@@ -164,25 +176,40 @@ class SearchCursor(BaseModel):
     owner: str
     query_digest: str
     archived: bool
+    archived_only: bool = False
+    prefix: bool = False
     score: FiniteFloat
     message_hit: bool
     hit_id: UUID
 
 
 def search_chats(
-    db: Session, owner: str, query: str, archived: bool, cursor: str | None, limit: int
+    db: Session,
+    owner: str,
+    query: str,
+    archive: Literal["active", "archived", "all"],
+    cursor: str | None,
+    limit: int,
+    *,
+    prefix: bool = False,
 ) -> SearchPage:
     """Find title and message hits within the owner's requested archive scope."""
     query = query.strip()
     if not query:
         return SearchPage(items=[])
     digest = sha256(query.encode()).hexdigest()
+    include_archived = archive != "active"
+    archived_only = archive == "archived"
     anchor = decode_cursor(SearchCursor, cursor) if cursor else None
-    if anchor and (anchor.owner, anchor.query_digest, anchor.archived) != (owner, digest, archived):
+    if anchor and (
+        anchor.owner,
+        anchor.query_digest,
+        anchor.archived,
+        anchor.archived_only,
+        anchor.prefix,
+    ) != (owner, digest, include_archived, archived_only, prefix):
         raise InvalidCursor("Cursor does not match this search")
-    term_nodes = db.scalar(
-        text("SELECT numnode(plainto_tsquery('simple', :query))"), {"query": query}
-    )
+    term_nodes, terms = db.execute(SEARCH_TERMS, {"query": query, "prefix": prefix}).one()
     if not term_nodes:
         return SearchPage(items=[])
     if term_nodes > 2 * SEARCH_MAX_TERMS - 1:
@@ -194,8 +221,9 @@ def search_chats(
         SEARCH,
         {
             "owner": owner,
-            "query": query,
-            "archived": archived,
+            "terms": terms,
+            "include_archived": include_archived,
+            "archived_only": archived_only,
             "limit": limit + 1,
             "candidate_limit": SEARCH_MAX_CANDIDATES,
             "probe_limit": SEARCH_MAX_CANDIDATES + 1,
@@ -218,7 +246,9 @@ def search_chats(
             SearchCursor(
                 owner=owner,
                 query_digest=digest,
-                archived=archived,
+                archived=include_archived,
+                archived_only=archived_only,
+                prefix=prefix,
                 score=last.score,
                 message_hit=last.message_hit,
                 hit_id=last.hit_id,

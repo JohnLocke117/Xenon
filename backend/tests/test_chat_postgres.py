@@ -976,6 +976,30 @@ class ChatPostgresTests(unittest.TestCase):
         self.assertEqual(len(included), 1)
         self.assertEqual(included[0]["message_id"], params["message_id"])
         self.assertTrue(included[0]["archived"])
+
+        active_chat_id = self.chat("Museum tickets")
+        archive_query = {"q": "museum tickets", "limit": 10}
+        archived_only = (
+            self.client.get(
+                search_path, headers=self.headers, params={**archive_query, "archive": "archived"}
+            )
+            .raise_for_status()
+            .json()["items"]
+        )
+        self.assertEqual({hit["chat_id"] for hit in archived_only}, {chat_id})
+        all_chats = (
+            self.client.get(
+                search_path,
+                headers=self.headers,
+                params={**archive_query, "include_archived": True},
+            )
+            .raise_for_status()
+            .json()["items"]
+        )
+        self.assertEqual({hit["chat_id"] for hit in all_chats}, {chat_id, active_chat_id})
+        self.assertEqual(
+            self.client.delete(f"{CHATS}/{active_chat_id}", headers=self.headers).status_code, 204
+        )
         self.assertEqual(self.client.delete(chat_path, headers=self.headers).status_code, 204)
         self.assertEqual(
             self.client.get(endpoint, headers=self.headers, params=params).status_code, 404
@@ -1022,6 +1046,30 @@ class ChatPostgresTests(unittest.TestCase):
             },
         )
         self.assertEqual(rejected.json()["code"], "generation_active")
+
+    def test_search_prefix_matches_titles_and_messages(self) -> None:
+        """Find partial words at the start of indexed title and message terms."""
+        title_chat = self.chat("Project kickoff")
+        message_chat = self.chat("Meeting transcript")
+        self.chat("Reproject images")
+        run = events(self.send(message_chat, "prefix-message", turn("Project planning notes")))[-1]
+        message_id = run[1]["input_message_id"]
+        path = CHATS + "/search"
+
+        def hits(query: str, prefix: bool) -> list[dict]:
+            return (
+                self.client.get(path, headers=self.headers, params={"q": query, "prefix": prefix})
+                .raise_for_status()
+                .json()["items"]
+            )
+
+        results = hits("proj", True)
+        self.assertEqual({hit["chat_id"] for hit in results}, {title_chat, message_chat})
+        self.assertTrue(
+            any(hit["message_id"] is None and hit["chat_id"] == title_chat for hit in results)
+        )
+        self.assertTrue(any(hit["message_id"] == message_id for hit in hits("proj | plann", True)))
+        self.assertEqual(hits("proj", False), [])
 
     def test_search_applies_rank_and_request_budgets(self) -> None:
         """Limit candidate ranking, terms, response sizes, and concurrent requests."""
