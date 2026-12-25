@@ -1,6 +1,7 @@
 """Exercise durable chats through PostgreSQL and the authenticated API."""
 
 import asyncio
+import base64
 import json
 import os
 import time
@@ -9,13 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event
 from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 from uuid import uuid4
 
+import httpx
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
@@ -28,18 +31,28 @@ with patch.dict(
         "DB_PASSWORD": "fixture",
         "BFF_SERVICE_TOKEN": "b" * 40,
         "KEYCLOAK_MANAGEMENT_CLIENT_SECRET": "k" * 40,
-        "LLM_PROVIDER": "disabled",
     },
 ):
     from main import app
     from src.api.models.chat_model import RunCreate
+    from src.api.models.llm_model import ConfigurationCreate
     from src.config.settings import Settings, get_settings
-    from src.db.models import BranchResume, Chat, GenerationRun, Message, Resource, User
+    from src.db.models import (
+        BranchResume,
+        Chat,
+        GenerationRun,
+        LLMConfiguration,
+        LLMCredential,
+        Message,
+        Resource,
+        User,
+    )
     from src.db.resource_id import new_resource_id, parse_resource_id
     from src.db.session import SessionLocal, engine
     from src.llm.fixtures import FIXTURES
     from src.services.chat_runs import admit_turn, recover_expired_runs
     from src.services.generation import stream_run
+    from src.services.llm_configurations import ConfigurationService
     from src.services.pat_service import create_pat
 
 
@@ -109,7 +122,6 @@ class ChatPostgresTests(unittest.TestCase):
     def configure(self, **overrides) -> None:
         """Provide deterministic provider settings for one case."""
         configuration = {
-            "llm_provider": "mock",
             "mock_llm_fixture": "mixed",
             "mock_llm_ttft_ms": 0,
             "mock_llm_chunk_delay_ms": 0,
@@ -117,7 +129,22 @@ class ChatPostgresTests(unittest.TestCase):
             "llm_checkpoint_seconds": 0.02,
         } | overrides
         llm = LLMSettings.model_validate(configuration)
-        app.dependency_overrides[get_settings] = lambda: replace(get_settings(), llm=llm)
+        self.settings = replace(get_settings(), llm=llm)
+        app.dependency_overrides[get_settings] = lambda: self.settings
+        with SessionLocal.begin() as db:
+            service = ConfigurationService(db, self.owner, self.settings)
+            active = service.repository.active()
+            if active is None:
+                config = service.create(
+                    ConfigurationCreate(name="Test mock", provider="mock", model="mock")
+                )
+                service.set_active(config.id)
+            else:
+                active.provider_settings = {
+                    key: value
+                    for key, value in llm.model_dump().items()
+                    if key.startswith("mock_llm_")
+                }
 
     def chat(self, title: str = "A new chat") -> str:
         """Create a chat using the fixture owner."""
@@ -141,6 +168,250 @@ class ChatPostgresTests(unittest.TestCase):
             .raise_for_status()
             .json()
         )
+
+    def test_configuration_lifecycle_and_stream_activation_guard(self) -> None:
+        """A PAT can chat, while only Keycloak can manage the selected configuration."""
+        llm = "/api/v1/llm"
+        owner = {"Authorization": "Bearer keycloak-fixture"}
+        new_mock = {"name": "Second mock", "provider": "mock", "model": "mock"}
+        self.assertEqual(
+            self.client.post(
+                f"{llm}/configurations", headers=self.headers, json=new_mock
+            ).status_code,
+            401,
+        )
+        with patch(
+            "src.api.public.deps.validate_access_token",
+            return_value=SimpleNamespace(subject=self.subject),
+        ):
+            configs = self.client.get(f"{llm}/configurations", headers=owner).json()
+            first = configs[0]["id"]
+            active = f"{llm}/active"
+            created = self.client.post(f"{llm}/configurations", headers=owner, json=new_mock)
+            self.assertEqual(created.status_code, 201, created.text)
+            second = created.json()["id"]
+            detail = f"{llm}/configurations/{second}"
+            self.assertEqual(self.client.get(detail, headers=self.other_headers).status_code, 404)
+            self.assertEqual(
+                self.client.get(active, headers=owner).json()["configuration"]["id"], first
+            )
+            updated = self.client.patch(
+                detail, headers=owner, json={"name": "Renamed mock", "model": "mock", "version": 1}
+            )
+            self.assertEqual(updated.json()["version"], 2)
+            self.assertEqual(
+                self.client.patch(
+                    detail, headers=owner, json={"name": "Stale", "model": "mock", "version": 1}
+                ).status_code,
+                409,
+            )
+
+            chat = self.chat()
+            with SessionLocal.begin() as db:
+                accepted, context = admit_turn(
+                    db,
+                    self.owner,
+                    parse_resource_id("chat", chat),
+                    RunCreate.model_validate(turn()),
+                    "llm-guard",
+                    self.settings,
+                )
+            self.assertEqual(accepted.configuration_id, first)
+            self.assertTrue(self.client.get(active, headers=owner).json()["switching_blocked"])
+            for target in (second, None):
+                blocked = self.client.put(active, headers=owner, json={"configuration_id": target})
+                self.assertEqual(blocked.json()["code"], "inference_in_progress")
+            self.assertEqual(
+                self.client.put(
+                    active, headers=owner, json={"configuration_id": second}
+                ).status_code,
+                409,
+            )
+
+            async def finish() -> None:
+                events = [event async for event in stream_run(accepted, self.settings.llm, context)]
+                self.assertIn('"status": "completed"', events[-1])
+
+            asyncio.run(finish())
+            self.assertEqual(
+                self.client.put(active, headers=owner, json={"configuration_id": second}).json()[
+                    "configuration"
+                ]["id"],
+                second,
+            )
+            self.assertEqual(
+                self.client.delete(detail, headers=owner).json()["code"], "configuration_active"
+            )
+            terminal = events(self.send(self.chat(), "second-config"))[-1][1]
+            self.assertEqual(terminal["configuration_id"], second)
+            self.assertEqual(terminal["configuration_version"], 2)
+            self.assertFalse(self.client.get(active, headers=owner).json()["switching_blocked"])
+            self.client.put(
+                active, headers=owner, json={"configuration_id": None}
+            ).raise_for_status()
+            self.assertEqual(self.client.delete(detail, headers=owner).status_code, 204)
+
+    def test_activation_and_admission_share_the_owner_lock(self) -> None:
+        """Resolve the newly activated configuration once its transaction commits."""
+        chat = parse_resource_id("chat", self.chat())
+        with SessionLocal.begin() as db:
+            next_config = ConfigurationService(db, self.owner, self.settings).create(
+                ConfigurationCreate(name="Alternate mock", provider="mock", model="mock")
+            )
+        started = Event()
+
+        def admit() -> str | None:
+            with SessionLocal.begin() as db:
+                started.set()
+                run, _ = admit_turn(
+                    db,
+                    self.owner,
+                    chat,
+                    RunCreate.model_validate(turn()),
+                    "activation-race",
+                    self.settings,
+                )
+                return run.configuration_id
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            with SessionLocal.begin() as db:
+                ConfigurationService(db, self.owner, self.settings).set_active(next_config.id)
+                job = worker.submit(admit)
+                self.assertTrue(started.wait(3))
+                self.assertFalse(job.done())
+            self.assertEqual(job.result(timeout=3), next_config.id)
+
+    def test_openrouter_credentials_and_provenance(self) -> None:
+        """Persist an encrypted key, replace it for later runs and reject tampering."""
+        llm = "/api/v1/llm"
+        mock_key = "fixture-openrouter-alpha"
+        second_key = "fixture-openrouter-beta"
+        encoded = SecretStr(base64.b64encode(b"1" * 32).decode())
+        self.settings = replace(
+            self.settings,
+            secrets=self.settings.secrets.model_copy(update={"LLM_CREDENTIAL_KEY": encoded}),
+        )
+        owner = {"Authorization": "Bearer keycloak-fixture"}
+        body = {
+            "name": "External",
+            "provider": "openrouter",
+            "model": "vendor/custom",
+            "api_key": mock_key,
+        }
+        with (
+            patch(
+                "src.api.public.deps.validate_access_token",
+                return_value=SimpleNamespace(subject=self.subject),
+            ),
+            self.assertLogs("src.exceptions.handlers", level="WARNING") as messages,
+        ):
+            response = self.client.post(f"{llm}/configurations", headers=owner, json=body)
+            self.assertEqual(response.status_code, 201, response.text)
+            self.assertNotIn(mock_key, response.text)
+            config_id = response.json()["id"]
+            self.client.put(
+                f"{llm}/active", headers=owner, json={"configuration_id": config_id}
+            ).raise_for_status()
+            detail = f"{llm}/configurations/{config_id}"
+            with SessionLocal() as db:
+                credential = db.get_one(
+                    LLMConfiguration, parse_resource_id("llmc", config_id)
+                ).credential_id
+                ciphertext = db.scalar(
+                    select(LLMCredential.ciphertext).where(LLMCredential.id == credential)
+                )
+                self.assertNotIn(mock_key.encode(), ciphertext)
+
+            with patch("src.api.public.routers.llm.test_connection") as check:
+                result = self.client.post(
+                    f"{llm}/test-connection",
+                    headers=owner,
+                    json={"configuration_id": config_id, "provider": "openrouter"},
+                )
+                self.assertEqual(result.json(), {"authenticated": True})
+                self.assertEqual(check.call_args.args[0].get_secret_value(), mock_key)
+
+            with SessionLocal.begin() as db:
+                run, context = admit_turn(
+                    db,
+                    self.owner,
+                    parse_resource_id("chat", self.chat()),
+                    RunCreate.model_validate(turn()),
+                    "original-key",
+                    self.settings,
+                )
+            self.assertEqual(run.credential_version, 1)
+            self.assertEqual(
+                self.client.put(
+                    f"{detail}/credential", headers=owner, json={"api_key": second_key}
+                ).status_code,
+                200,
+            )
+            self.assertEqual(context.key.get_secret_value(), mock_key)
+            with SessionLocal.begin() as db:
+                later, next_context = admit_turn(
+                    db,
+                    self.owner,
+                    parse_resource_id("chat", self.chat()),
+                    RunCreate.model_validate(turn()),
+                    "replacement-key",
+                    self.settings,
+                )
+            self.assertEqual(later.credential_version, 2)
+            self.assertEqual(next_context.key.get_secret_value(), second_key)
+
+            def stream_response(request: httpx.Request) -> httpx.Response:
+                self.assertEqual(request.headers["Authorization"], "Bearer " + second_key)
+                return httpx.Response(
+                    200,
+                    text=(
+                        'data: {"model":"vendor/served","choices":[{"delta":{"content":"hi"}}]}\n\n'
+                        'data: {"choices":[{"finish_reason":"stop"}],"usage":'
+                        '{"prompt_tokens":3,"completion_tokens":1,"cost":0.000123}}\n\n'
+                        "data: [DONE]\n\n"
+                    ),
+                )
+
+            transport = httpx.MockTransport(stream_response)
+            with patch(
+                "src.llm.openrouter.httpx.AsyncClient",
+                return_value=httpx.AsyncClient(transport=transport),
+            ):
+                completion = events(self.send(self.chat(), "openrouter-stream"))[-1][1]
+            self.assertEqual(completion["actual_model"], "vendor/served")
+            self.assertEqual(completion["input_tokens"], 3)
+            self.assertEqual(completion["cost_usd"], 0.000123)
+            self.assertEqual(completion["status"], "completed")
+            original_secrets = self.settings.secrets
+            for wrong_key in (
+                None,
+                SecretStr("!" * 44),
+                SecretStr(base64.b64encode(b"2" * 32).decode()),
+            ):
+                self.settings = replace(
+                    self.settings,
+                    secrets=original_secrets.model_copy(update={"LLM_CREDENTIAL_KEY": wrong_key}),
+                )
+                self.assertEqual(
+                    self.send(self.chat(), "wrong-key").json()["code"], "credential_unavailable"
+                )
+            self.settings = replace(self.settings, secrets=original_secrets)
+            result = self.client.post(
+                f"{llm}/configurations", headers=owner, json={**body, mock_key: "extra"}
+            )
+            self.assertEqual(result.status_code, 422)
+            self.assertNotIn(mock_key, result.text)
+            with SessionLocal.begin() as db:
+                db.execute(
+                    update(LLMCredential)
+                    .where(LLMCredential.id == credential)
+                    .values(ciphertext=b"tampered")
+                )
+            error = self.send(self.chat(), "tampered")
+            self.assertEqual(error.json()["code"], "credential_unavailable")
+            self.assertNotIn(second_key, error.text)
+        self.assertNotIn(mock_key, " ".join(messages.output))
+        self.assertNotIn(second_key, " ".join(messages.output))
 
     def test_metadata_auth_and_hard_delete(self) -> None:
         """Use both auth flows and verify archive, revisions, and physical erasure."""
@@ -280,11 +551,12 @@ class ChatPostgresTests(unittest.TestCase):
                         self.assertNotIn(saved["id"], run.context_message_ids)
                 if scenario == "empty":
                     self.assertEqual(saved["content"], [])
-        self.configure(llm_provider="disabled")
+        with SessionLocal.begin() as db:
+            ConfigurationService(db, self.owner, self.settings).set_active(None)
         disabled = self.chat()
         response = self.send(disabled, "disabled")
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["code"], "provider_unavailable")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "active_configuration_required")
         self.assertEqual(self.history(disabled)["items"], [])
 
     def test_busy_cancellation_and_recovery(self) -> None:
@@ -331,20 +603,19 @@ class ChatPostgresTests(unittest.TestCase):
     def test_disconnect_and_same_chat_constraints(self) -> None:
         """Finalize a disconnected stream and reject cross-chat message relationships."""
         first, second = self.chat(), self.chat()
-        configuration = LLMSettings(llm_provider="mock", mock_llm_ttft_ms=0)
         with SessionLocal.begin() as db:
-            accepted, _ = admit_turn(
+            accepted, context = admit_turn(
                 db,
                 self.owner,
                 parse_resource_id("chat", first),
                 RunCreate.model_validate(turn()),
                 "disconnect",
-                configuration,
+                self.settings,
             )
 
         async def disconnect() -> None:
             """Read one delta, then close the response transport."""
-            stream = stream_run(accepted, configuration)
+            stream = stream_run(accepted, self.settings.llm, context)
             self.assertTrue((await anext(stream)).startswith("event: accepted"))
             self.assertTrue((await anext(stream)).startswith("event: delta"))
             await stream.aclose()
@@ -400,26 +671,26 @@ class ChatPostgresTests(unittest.TestCase):
     def test_execution_uses_saved_provider_and_deadline_leaves_partial_output(self) -> None:
         """Use the admitted configuration and leave socket sends outside the model timeout."""
         chat_id = self.chat()
-        config = LLMSettings(
-            llm_provider="mock",
+        self.configure(
             mock_llm_fixture="short",
             mock_llm_ttft_ms=0,
             mock_llm_chunk_delay_ms=1000,
         )
         with SessionLocal.begin() as db:
-            accepted, _ = admit_turn(
+            accepted, context = admit_turn(
                 db,
                 self.owner,
                 parse_resource_id("chat", chat_id),
                 RunCreate.model_validate(turn()),
                 "saved-config",
-                config,
+                self.settings,
             )
+        self.configure(mock_llm_fixture="mixed")
 
         async def slow_consumer() -> None:
             """Keep consuming after a stalled downstream write exceeds the deadline."""
-            runtime = LLMSettings(llm_provider="disabled", llm_generation_timeout_seconds=0.4)
-            stream = stream_run(accepted, runtime)
+            runtime = LLMSettings(llm_generation_timeout_seconds=0.4)
+            stream = stream_run(accepted, runtime, context)
             self.assertTrue((await anext(stream)).startswith("event: accepted"))
             self.assertTrue((await anext(stream)).startswith("event: delta"))
             await asyncio.sleep(0.41)
@@ -577,7 +848,7 @@ class ChatPostgresTests(unittest.TestCase):
                 parse_resource_id("chat", chat_id),
                 RunCreate.model_validate(turn("Wait", latest)),
                 "busy-branch",
-                LLMSettings(llm_provider="mock"),
+                self.settings,
             )
         busy = self.client.put(
             path,
@@ -726,7 +997,7 @@ class ChatPostgresTests(unittest.TestCase):
                 parse_resource_id("chat", chat_id),
                 RunCreate.model_validate(turn("Searchable pending input")),
                 "preview-active",
-                LLMSettings(llm_provider="mock"),
+                self.settings,
             )
         path = f"{CHATS}/{chat_id}/search-preview"
         result = (

@@ -2,16 +2,21 @@
 
 import { createCodePlugin } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, MessageSquare, Plus, Square } from "lucide-react";
 import {
     useCallback,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
     type FormEvent,
 } from "react";
 import { Streamdown } from "streamdown";
 import { Button } from "@/components/ui/button";
+import { XenonIcon } from "@/components/xenon-icon";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { ModelPicker } from "./active-llm";
 import {
     chatFetch,
     ChatHttpError,
@@ -27,7 +32,7 @@ import {
 } from "@/lib/chat-client";
 
 const markdownPlugins = {
-    code: createCodePlugin({ themes: ["github-dark", "github-dark"] }),
+    code: createCodePlugin({ themes: ["github-light", "github-light"] }),
     math: createMathPlugin({ singleDollarTextMath: true }),
 };
 const unsupportedMarkdownElements = ["img"];
@@ -166,6 +171,8 @@ type Props = {
     chatId: string | null;
     onChanged: () => void;
     onDeleted: () => void;
+    onNewChat: () => void;
+    creating: boolean;
     reportError: (error: unknown) => string;
 };
 
@@ -173,6 +180,8 @@ export function Conversation({
     chatId,
     onChanged,
     onDeleted,
+    onNewChat,
+    creating,
     reportError,
 }: Props) {
     const [chat, setChat] = useState<SavedChat | null>(null);
@@ -183,6 +192,7 @@ export function Conversation({
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [saving, setSaving] = useState(false);
     const [switching, setSwitching] = useState(false);
+    const [switchingModel, setSwitchingModel] = useState(false);
     const [messageEdit, setMessageEdit] = useState<{
         id: string;
         text: string;
@@ -194,6 +204,14 @@ export function Conversation({
     const controller = useRef<AbortController | null>(null);
     const conversationArea = useRef<HTMLElement>(null);
     const versionFocus = useRef<string | null>(null);
+    const transcript = useRef<HTMLDivElement>(null);
+    const followTranscript = useRef(true);
+
+    useLayoutEffect(() => {
+        const area = transcript.current;
+        if (area?.clientHeight && followTranscript.current)
+            area.scrollTop = area.scrollHeight;
+    }, [history.items]);
 
     const load = useCallback(
         async (id: string, signal?: AbortSignal, replacePath = false) => {
@@ -296,6 +314,7 @@ export function Conversation({
         const optimisticId = "pending-" + submission.key;
         const branch = submission.operation !== "send";
         if (submission.operation === "send") {
+            followTranscript.current = true;
             const authored: ChatMessage = {
                 id: optimisticId,
                 role: "user",
@@ -542,30 +561,30 @@ export function Conversation({
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const text = draft.trim();
-        if (text && !retry && !switching)
-            startTurn({ operation: "send", text });
+        if (text && !retry && !pathBusy) startTurn({ operation: "send", text });
     }
 
     const pathBusy =
-        switching || sending || saving || loadingHistory || !!activeRunId;
+        switching ||
+        switchingModel ||
+        sending ||
+        saving ||
+        loadingHistory ||
+        !!activeRunId;
     const statusText =
         notice ||
         (activeRun && runNotice(activeRun, !!lastMessage?.content.length)) ||
-        (sending
-            ? "Sending message…"
-            : chatId && !chat
-              ? "Loading conversation…"
-              : "");
+        (sending ? "Sending message…" : "");
 
     return (
         <section
             ref={conversationArea}
             tabIndex={-1}
             aria-label="Conversation"
-            className="min-w-0 space-y-5"
+            className="flex h-full min-w-0 flex-col"
         >
             {chat && (
-                <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+                <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 sm:px-6">
                     {editing ? (
                         <form
                             className="flex flex-wrap items-center gap-2"
@@ -578,9 +597,9 @@ export function Conversation({
                             <label className="sr-only" htmlFor="chat-title">
                                 Conversation title
                             </label>
-                            <input
+                            <Input
                                 id="chat-title"
-                                className="rounded-md border bg-card px-3 py-2"
+                                className="w-auto max-w-full"
                                 maxLength={255}
                                 value={title}
                                 onChange={(event) =>
@@ -603,7 +622,7 @@ export function Conversation({
                             </Button>
                         </form>
                     ) : (
-                        <h1 className="min-w-0 text-xl font-semibold wrap-anywhere">
+                        <h1 className="min-w-0 flex-1 text-base font-semibold wrap-anywhere">
                             {chat.title}
                         </h1>
                     )}
@@ -640,309 +659,434 @@ export function Conversation({
                     </div>
                 </header>
             )}
-            {confirmDelete && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive p-3">
-                    <p className="mr-auto text-sm">
-                        Permanently delete this conversation?
-                    </p>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setConfirmDelete(false)}
-                    >
-                        Keep chat
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={saving}
-                        onClick={() => void remove()}
-                    >
-                        Delete permanently
-                    </Button>
-                </div>
-            )}
-            {history.next_cursor && (
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={pathBusy}
-                    onClick={() => void loadEarlier()}
-                >
-                    Load earlier messages
-                </Button>
-            )}
-            {history.items.length > 0 && (
-                <ol aria-label="Chat messages" className="space-y-3">
-                    {history.items.map((message) => (
-                        <li
-                            key={message.id}
-                            className="rounded-xl border bg-card p-4 text-sm"
-                        >
-                            <p className="mb-1 font-medium">
-                                {message.role === "user" ? "You" : "Assistant"}
-                            </p>
-                            {messageEdit?.id === message.id ? (
-                                <form
-                                    className="space-y-2"
-                                    onSubmit={(event) => {
-                                        event.preventDefault();
-                                        const value = messageEdit.text.trim();
-                                        if (value && !pathBusy && !retry)
-                                            startTurn({
-                                                operation: "edit",
-                                                target: message.id,
-                                                text: value,
-                                            });
-                                    }}
+            <div
+                ref={transcript}
+                className="min-h-0 flex-1 overflow-y-auto"
+                onScroll={(event) => {
+                    const area = event.currentTarget;
+                    followTranscript.current =
+                        area.scrollHeight - area.scrollTop - area.clientHeight <
+                        64;
+                }}
+            >
+                <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">
+                    {history.items.length === 0 && !confirmDelete && (
+                        <div className="my-auto py-6 text-center">
+                            {chatId && !chat ? (
+                                <p
+                                    role={notice ? undefined : "status"}
+                                    className="text-sm text-muted-foreground"
                                 >
-                                    <textarea
-                                        aria-label="Edit message"
-                                        className="min-h-20 w-full rounded-md border bg-background p-2"
-                                        maxLength={16_000}
-                                        value={messageEdit.text}
-                                        disabled={sending || !!retry}
-                                        onChange={(event) =>
-                                            setMessageEdit({
-                                                id: message.id,
-                                                text: event.target.value,
-                                            })
-                                        }
-                                    />
-                                    <div className="flex flex-wrap gap-2">
-                                        <Button
-                                            size="sm"
-                                            disabled={
-                                                pathBusy ||
-                                                !!retry ||
-                                                !messageEdit.text.trim()
-                                            }
-                                        >
-                                            Save and generate
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="ghost"
-                                            disabled={sending}
-                                            onClick={() => setMessageEdit(null)}
-                                        >
-                                            Cancel edit
-                                        </Button>
-                                    </div>
-                                </form>
+                                    {notice
+                                        ? "Could not open this conversation."
+                                        : "Loading conversation…"}
+                                </p>
                             ) : (
                                 <>
-                                    {message.content.map((part, index) =>
-                                        part.type === "markdown" ? (
-                                            <Streamdown
-                                                key={index}
-                                                className="min-w-0 wrap-anywhere overflow-x-auto"
-                                                plugins={markdownPlugins}
-                                                isAnimating={isActive(
-                                                    message.run
-                                                )}
-                                                skipHtml
-                                                disallowedElements={
-                                                    unsupportedMarkdownElements
-                                                }
-                                            >
-                                                {part.text}
-                                            </Streamdown>
-                                        ) : (
-                                            <p
-                                                key={index}
-                                                className="whitespace-pre-wrap wrap-anywhere"
-                                            >
-                                                {part.text}
-                                            </p>
-                                        )
+                                    <div className="mx-auto mb-5 grid size-14 place-items-center rounded-panel bg-muted text-foreground">
+                                        <MessageSquare
+                                            size={23}
+                                            strokeWidth={1.6}
+                                            aria-hidden="true"
+                                        />
+                                    </div>
+                                    {chat ? (
+                                        <p className="text-xl font-semibold tracking-tight">
+                                            Send the first message
+                                        </p>
+                                    ) : (
+                                        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                                            Start a conversation
+                                        </h1>
                                     )}
-                                    <div className="mt-2 flex flex-wrap items-center gap-1">
-                                        {chat &&
-                                            !chat.archived_at &&
-                                            (message.role === "assistant" ? (
+                                    {!chat && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            className="mt-5 rounded-full"
+                                            disabled={creating}
+                                            onClick={onNewChat}
+                                        >
+                                            <Plus
+                                                size={16}
+                                                aria-hidden="true"
+                                            />{" "}
+                                            Start a chat
+                                        </Button>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    )}
+                    {confirmDelete && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive p-3">
+                            <p className="mr-auto text-sm">
+                                Permanently delete this conversation?
+                            </p>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setConfirmDelete(false)}
+                            >
+                                Keep chat
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="destructive"
+                                disabled={saving}
+                                onClick={() => void remove()}
+                            >
+                                Delete permanently
+                            </Button>
+                        </div>
+                    )}
+                    {history.next_cursor && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="self-center rounded-full"
+                            disabled={pathBusy}
+                            onClick={() => void loadEarlier()}
+                        >
+                            Load earlier messages
+                        </Button>
+                    )}
+                    {history.items.length > 0 && (
+                        <ol aria-label="Chat messages" className="space-y-7">
+                            {history.items.map((message) => (
+                                <li
+                                    key={message.id}
+                                    className={cn(
+                                        "min-w-0 text-sm leading-relaxed",
+                                        message.role === "user"
+                                            ? "ms-auto w-fit min-w-24 max-w-[93%] rounded-panel bg-muted px-4 py-3 sm:max-w-[84%]"
+                                            : "w-full"
+                                    )}
+                                >
+                                    <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                                        {message.role === "assistant" && (
+                                            <span className="grid size-7 place-items-center rounded-full bg-muted text-foreground">
+                                                <XenonIcon size={16} />
+                                            </span>
+                                        )}
+                                        {message.role === "user"
+                                            ? "You"
+                                            : "Assistant"}
+                                    </p>
+                                    {messageEdit?.id === message.id ? (
+                                        <form
+                                            className="space-y-2"
+                                            onSubmit={(event) => {
+                                                event.preventDefault();
+                                                const value =
+                                                    messageEdit.text.trim();
+                                                if (
+                                                    value &&
+                                                    !pathBusy &&
+                                                    !retry
+                                                )
+                                                    startTurn({
+                                                        operation: "edit",
+                                                        target: message.id,
+                                                        text: value,
+                                                    });
+                                            }}
+                                        >
+                                            <textarea
+                                                aria-label="Edit message"
+                                                className="min-h-20 w-full rounded-lg border bg-card p-2 focus-visible:outline-2 focus-visible:outline-ring"
+                                                maxLength={16_000}
+                                                value={messageEdit.text}
+                                                disabled={sending || !!retry}
+                                                onChange={(event) =>
+                                                    setMessageEdit({
+                                                        id: message.id,
+                                                        text: event.target
+                                                            .value,
+                                                    })
+                                                }
+                                            />
+                                            <div className="flex flex-wrap gap-2">
                                                 <Button
                                                     size="sm"
-                                                    variant="ghost"
-                                                    disabled={
-                                                        pathBusy || !!retry
-                                                    }
-                                                    onClick={() =>
-                                                        startTurn({
-                                                            operation:
-                                                                "regenerate",
-                                                            target: message.id,
-                                                        })
-                                                    }
-                                                >
-                                                    Regenerate
-                                                </Button>
-                                            ) : (
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
                                                     disabled={
                                                         pathBusy ||
                                                         !!retry ||
-                                                        message.id.startsWith(
-                                                            "pending-"
-                                                        )
-                                                    }
-                                                    onClick={() =>
-                                                        setMessageEdit({
-                                                            id: message.id,
-                                                            text: message.content
-                                                                .map(
-                                                                    (part) =>
-                                                                        part.text
-                                                                )
-                                                                .join("\n"),
-                                                        })
+                                                        !messageEdit.text.trim()
                                                     }
                                                 >
-                                                    Edit message
+                                                    Save and generate
                                                 </Button>
-                                            ))}
-                                        {message.versions && (
-                                            <div
-                                                role="group"
-                                                id={
-                                                    "message-versions-" +
-                                                    message.id
-                                                }
-                                                tabIndex={-1}
-                                                aria-label="Message versions"
-                                                className="flex items-center gap-1"
-                                            >
                                                 <Button
+                                                    type="button"
                                                     size="sm"
                                                     variant="ghost"
-                                                    aria-label="Previous version"
-                                                    disabled={
-                                                        pathBusy ||
-                                                        !message.versions
-                                                            .previous_id
-                                                    }
+                                                    disabled={sending}
                                                     onClick={() =>
-                                                        message.versions
-                                                            ?.previous_id &&
-                                                        void switchVersion(
-                                                            message.versions
-                                                                .previous_id
-                                                        )
+                                                        setMessageEdit(null)
                                                     }
                                                 >
-                                                    ‹
-                                                </Button>
-                                                <span className="text-xs text-muted-foreground">
-                                                    {message.versions.number} of{" "}
-                                                    {message.versions.total}
-                                                </span>
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    aria-label="Next version"
-                                                    disabled={
-                                                        pathBusy ||
-                                                        !message.versions
-                                                            .next_id
-                                                    }
-                                                    onClick={() =>
-                                                        message.versions
-                                                            ?.next_id &&
-                                                        void switchVersion(
-                                                            message.versions
-                                                                .next_id
-                                                        )
-                                                    }
-                                                >
-                                                    ›
+                                                    Cancel edit
                                                 </Button>
                                             </div>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-                        </li>
-                    ))}
-                </ol>
-            )}
-            <form onSubmit={submit} className="rounded-xl border bg-card p-3">
-                <label htmlFor="chat-composer" className="sr-only">
-                    Message Xenon
-                </label>
-                <textarea
-                    id="chat-composer"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    maxLength={16_000}
-                    disabled={
-                        !chat ||
-                        !!chat.archived_at ||
-                        sending ||
-                        switching ||
-                        !!retry
-                    }
-                    placeholder={
-                        chat
-                            ? "Ask Xenon anything…"
-                            : "Start a new chat to send a message"
-                    }
-                    className="min-h-24 w-full resize-y rounded bg-transparent p-2 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                    <span
-                        role="status"
-                        className="text-xs text-muted-foreground"
-                    >
-                        {statusText}
-                    </span>
-                    {activeRunId ? (
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={activeRun?.cancellation_requested}
-                            onClick={() => void stop()}
-                        >
-                            Stop
-                        </Button>
-                    ) : retry ? (
-                        <div className="flex gap-2">
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => setRetry(null)}
-                            >
-                                Edit draft
-                            </Button>
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => void send(retry)}
-                            >
-                                Retry send
-                            </Button>
-                        </div>
-                    ) : (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            disabled={
-                                !chat ||
-                                !!chat.archived_at ||
-                                !draft.trim() ||
-                                pathBusy
-                            }
-                            aria-label="Send message"
-                        >
-                            <ArrowUp size={16} aria-hidden="true" />
-                        </Button>
+                                        </form>
+                                    ) : (
+                                        <>
+                                            {message.content.map(
+                                                (part, index) =>
+                                                    part.type === "markdown" ? (
+                                                        <Streamdown
+                                                            key={index}
+                                                            className="min-w-0 wrap-anywhere overflow-x-auto"
+                                                            plugins={
+                                                                markdownPlugins
+                                                            }
+                                                            isAnimating={isActive(
+                                                                message.run
+                                                            )}
+                                                            skipHtml
+                                                            disallowedElements={
+                                                                unsupportedMarkdownElements
+                                                            }
+                                                        >
+                                                            {part.text}
+                                                        </Streamdown>
+                                                    ) : (
+                                                        <p
+                                                            key={index}
+                                                            className="whitespace-pre-wrap wrap-anywhere"
+                                                        >
+                                                            {part.text}
+                                                        </p>
+                                                    )
+                                            )}
+                                            <div className="mt-2 flex flex-wrap items-center gap-1">
+                                                {chat &&
+                                                    !chat.archived_at &&
+                                                    (message.role ===
+                                                    "assistant" ? (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={
+                                                                pathBusy ||
+                                                                !!retry
+                                                            }
+                                                            onClick={() =>
+                                                                startTurn({
+                                                                    operation:
+                                                                        "regenerate",
+                                                                    target: message.id,
+                                                                })
+                                                            }
+                                                        >
+                                                            Regenerate
+                                                        </Button>
+                                                    ) : (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={
+                                                                pathBusy ||
+                                                                !!retry ||
+                                                                message.id.startsWith(
+                                                                    "pending-"
+                                                                )
+                                                            }
+                                                            onClick={() =>
+                                                                setMessageEdit({
+                                                                    id: message.id,
+                                                                    text: message.content
+                                                                        .map(
+                                                                            (
+                                                                                part
+                                                                            ) =>
+                                                                                part.text
+                                                                        )
+                                                                        .join(
+                                                                            "\n"
+                                                                        ),
+                                                                })
+                                                            }
+                                                        >
+                                                            Edit message
+                                                        </Button>
+                                                    ))}
+                                                {message.versions && (
+                                                    <div
+                                                        role="group"
+                                                        id={
+                                                            "message-versions-" +
+                                                            message.id
+                                                        }
+                                                        tabIndex={-1}
+                                                        aria-label="Message versions"
+                                                        className="flex items-center gap-1"
+                                                    >
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            aria-label="Previous version"
+                                                            disabled={
+                                                                pathBusy ||
+                                                                !message
+                                                                    .versions
+                                                                    .previous_id
+                                                            }
+                                                            onClick={() =>
+                                                                message.versions
+                                                                    ?.previous_id &&
+                                                                void switchVersion(
+                                                                    message
+                                                                        .versions
+                                                                        .previous_id
+                                                                )
+                                                            }
+                                                        >
+                                                            ‹
+                                                        </Button>
+                                                        <span className="text-xs text-muted-foreground">
+                                                            {
+                                                                message.versions
+                                                                    .number
+                                                            }{" "}
+                                                            of{" "}
+                                                            {
+                                                                message.versions
+                                                                    .total
+                                                            }
+                                                        </span>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            aria-label="Next version"
+                                                            disabled={
+                                                                pathBusy ||
+                                                                !message
+                                                                    .versions
+                                                                    .next_id
+                                                            }
+                                                            onClick={() =>
+                                                                message.versions
+                                                                    ?.next_id &&
+                                                                void switchVersion(
+                                                                    message
+                                                                        .versions
+                                                                        .next_id
+                                                                )
+                                                            }
+                                                        >
+                                                            ›
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
+                                </li>
+                            ))}
+                        </ol>
                     )}
                 </div>
-            </form>
+            </div>
+            <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-5">
+                <form
+                    onSubmit={submit}
+                    className="relative rounded-panel border bg-card p-2 shadow-sm focus-within:border-ring sm:p-3"
+                >
+                    <label htmlFor="chat-composer" className="sr-only">
+                        Message Xenon
+                    </label>
+                    <textarea
+                        id="chat-composer"
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        maxLength={16_000}
+                        disabled={
+                            !chat ||
+                            !!chat.archived_at ||
+                            sending ||
+                            switching ||
+                            !!retry
+                        }
+                        placeholder={
+                            chat
+                                ? "Ask Xenon anything…"
+                                : "Start a new chat to send a message"
+                        }
+                        className="block min-h-14 max-h-[22dvh] w-full resize-none rounded-lg bg-transparent px-2 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring sm:min-h-18 sm:text-sm"
+                    />
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                        <ModelPicker
+                            busy={sending || !!activeRunId}
+                            switching={switchingModel}
+                            onSwitchingChange={setSwitchingModel}
+                        />
+                        {activeRunId ? (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={activeRun?.cancellation_requested}
+                                onClick={() => void stop()}
+                            >
+                                <Square size={14} aria-hidden="true" /> Stop
+                            </Button>
+                        ) : retry ? (
+                            <div className="flex gap-2">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setRetry(null)}
+                                >
+                                    Edit draft
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={switchingModel}
+                                    onClick={() => void send(retry)}
+                                >
+                                    Retry send
+                                </Button>
+                            </div>
+                        ) : (
+                            <Button
+                                type="submit"
+                                size="icon"
+                                className="rounded-full"
+                                disabled={
+                                    !chat ||
+                                    !!chat.archived_at ||
+                                    !draft.trim() ||
+                                    pathBusy
+                                }
+                                aria-label="Send message"
+                            >
+                                <ArrowUp size={16} aria-hidden="true" />
+                            </Button>
+                        )}
+                    </div>
+                </form>
+                <p
+                    role={
+                        notice &&
+                        activeRun?.status !== "cancelled" &&
+                        activeRun?.status !== "completed"
+                            ? "alert"
+                            : "status"
+                    }
+                    className={cn(
+                        "px-2 text-xs text-muted-foreground empty:hidden not-empty:pt-2",
+                        notice &&
+                            (!activeRun || activeRun.status === "failed") &&
+                            "text-destructive"
+                    )}
+                >
+                    {statusText}
+                </p>
+            </div>
         </section>
     );
 }

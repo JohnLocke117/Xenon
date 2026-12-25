@@ -5,11 +5,14 @@ Currently supports:
     - Create New User (create_user)
 """
 
+from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.config.settings import settings
+from src.db.models.llm import LLMRuntimeSettings
 from src.db.models.user import User, UserRole
 from src.exceptions.exceptions import ConflictError
 
@@ -86,4 +89,5 @@ def create_user(
         db.rollback()
         raise ConflictError("The Email or Keycloak Identity is already linked to a User") from None
 
+    db.add(LLMRuntimeSettings(owner_id=user.user_id, updated_at=datetime.now(UTC)))
     return user

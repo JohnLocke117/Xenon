@@ -4,13 +4,14 @@ import Dashboard from "@/app/dashboard/page";
 import PATPage from "@/app/dashboard/pats/page";
 import Settings from "@/app/dashboard/settings/page";
 import DashboardLayout from "@/app/dashboard/layout";
-import Login from "@/app/login/page";
-import Signup from "@/app/signup/page";
-import Home from "@/app/page";
+import AuthError from "@/app/auth/error/page";
+import LandingPage from "@/app/page";
+import { continueWithKeycloak } from "@/app/auth/actions";
 import Layout from "@/app/layout";
 import { loadPATPage, profile } from "@/lib/backend";
+import { auth, signIn } from "@/auth";
 
-vi.mock("@/auth", () => ({ signIn: vi.fn() }));
+vi.mock("@/auth", () => ({ auth: vi.fn(), signIn: vi.fn() }));
 vi.mock("@/app/actions/logout", () => ({ logout: vi.fn() }));
 vi.mock("@/lib/backend", () => ({ loadPATPage: vi.fn(), profile: vi.fn() }));
 vi.mock("@/lib/config", () => ({
@@ -82,21 +83,70 @@ test("settings preserves account controls and handles token loading errors", asy
     expect(() => PATPage()).toThrow("/dashboard/settings");
 });
 
-test("public navigation exposes login and registration and explains an expired session", async () => {
+test("the signed-out root shows only the Keycloak login action", async () => {
+    vi.mocked(auth).mockResolvedValue(null as never);
+    const login = renderToStaticMarkup(
+        await LandingPage({ searchParams: Promise.resolve({}) })
+    );
+    expect(login).toContain("Log in to Xenon");
+    expect(login).toContain("Continue with Keycloak");
+    expect(login).not.toContain("Sign up");
+    expect(login).not.toContain('type="password"');
+    expect(signIn).not.toHaveBeenCalled();
+});
+
+test("a valid session reaches the dashboard and an expired session can reauthenticate from the landing page", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: {} } as never);
+    await expect(
+        LandingPage({ searchParams: Promise.resolve({}) })
+    ).rejects.toThrow("/dashboard");
+    const page = renderToStaticMarkup(
+        await LandingPage({ searchParams: Promise.resolve({ expired: "1" }) })
+    );
+    expect(page).toContain("Your session ended.");
+    expect(page).toContain('name="intent" value="expired"');
+    expect(signIn).not.toHaveBeenCalled();
+});
+
+test.each([
+    ["login", undefined],
+    ["signup", undefined],
+    ["expired", { prompt: "login", max_age: "0" }],
+    ["reauth", { prompt: "login" }],
+])(
+    "starts the Keycloak flow only on submission for %s",
+    async (intent, params) => {
+        const authorizationUrl = "https://identity.example.invalid/authorize";
+        vi.mocked(signIn).mockResolvedValue(authorizationUrl);
+        const form = new FormData();
+        form.set("intent", intent);
+        form.set("redirectTo", "https://unrelated.example.invalid");
+        await expect(continueWithKeycloak(form)).rejects.toThrow(
+            authorizationUrl
+        );
+        expect(signIn).toHaveBeenCalledWith(
+            "keycloak",
+            { redirect: false, redirectTo: "/dashboard" },
+            params
+        );
+    }
+);
+
+test("failed starts return to the same action panel for retry", async () => {
+    vi.mocked(signIn).mockRejectedValueOnce(new Error("Unavailable"));
+    const form = new FormData();
+    form.set("intent", "expired");
+    await expect(continueWithKeycloak(form)).rejects.toThrow(
+        "/auth/error?expired=1"
+    );
     const page = renderToStaticMarkup(
         <Layout>
-            <Home />
+            {await AuthError({
+                searchParams: Promise.resolve({ expired: "1" }),
+            })}
         </Layout>
     );
-    expect(page).toContain('href="/login"');
-    expect(page).toContain('href="/signup"');
-    expect(renderToStaticMarkup(<Signup />)).toContain("Continue to sign up");
-    expect(
-        renderToStaticMarkup(
-            await Login({ searchParams: Promise.resolve({ expired: "1" }) })
-        )
-    ).toContain("Your session ended");
-    expect(
-        renderToStaticMarkup(await Login({ searchParams: Promise.resolve({}) }))
-    ).not.toContain("Your session ended");
+    expect(page).toContain('role="alert"');
+    expect(page).toContain('name="intent" value="expired"');
+    expect(page).toContain("Continue with Keycloak");
 });

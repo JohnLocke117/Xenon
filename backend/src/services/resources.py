@@ -8,12 +8,12 @@ from src.exceptions.exceptions import NotFoundError
 from src.services.deletion import require_active
 
 
-def lock_active_owner(db: Session, user_id: str) -> None:
+def lock_active_owner(db: Session, user_id: str, *, exclusive: bool = False) -> None:
     """Hold a shared owner lock so account deletion cannot race resource creation."""
     owner = db.scalar(
         select(User.user_id)
         .where(User.user_id == user_id)
-        .with_for_update(read=True, key_share=True)
+        .with_for_update(read=not exclusive, key_share=True)
     )
     if owner is None:
         raise NotFoundError("Account not found")

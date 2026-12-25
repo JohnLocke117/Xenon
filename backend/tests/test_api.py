@@ -33,7 +33,10 @@ class ApiTests(unittest.TestCase):
         self.addCleanup(engine.dispose)
         Base.metadata.create_all(
             engine,
-            tables=[Base.metadata.tables[name] for name in ("users", "personal_access_tokens")],
+            tables=[
+                Base.metadata.tables[name]
+                for name in ("users", "personal_access_tokens", "llm_runtime_settings")
+            ],
         )
         with engine.begin() as connection:
             connection.execute(text("CREATE TABLE account_deletion (user_id TEXT PRIMARY KEY)"))

@@ -1,3 +1,4 @@
+import { readBoundedBody } from "@/lib/request-body";
 import { chatRequest } from "@/lib/backend";
 import { config } from "@/lib/config";
 
@@ -31,33 +32,6 @@ function problem(
             headers: responseHeaders,
         }
     );
-}
-
-async function readChatBody(request: Request): Promise<string | null> {
-    if (Number(request.headers.get("Content-Length")) > MAX_CHAT_BODY_BYTES)
-        return null;
-    if (!request.body) return "";
-    const reader = request.body.getReader();
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    const parts: string[] = [];
-    let bytes = 0;
-    try {
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) {
-                parts.push(decoder.decode());
-                return parts.join("");
-            }
-            bytes += value.byteLength;
-            if (bytes > MAX_CHAT_BODY_BYTES) {
-                await reader.cancel().catch(() => undefined);
-                return null;
-            }
-            parts.push(decoder.decode(value, { stream: true }));
-        }
-    } finally {
-        reader.releaseLock();
-    }
 }
 
 function allowedMethods(segments: string[]) {
@@ -121,7 +95,7 @@ async function proxy(request: Request, context: Context) {
     let body: string | undefined;
     if (hasBody) {
         try {
-            const content = await readChatBody(request);
+            const content = await readBoundedBody(request, MAX_CHAT_BODY_BYTES);
             if (content === null)
                 return problem(
                     413,

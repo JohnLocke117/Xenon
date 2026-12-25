@@ -1,6 +1,7 @@
 """Define the provider boundary and normalized generation contract."""
 
 from collections.abc import AsyncGenerator
+from decimal import Decimal
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -28,7 +29,7 @@ class Usage(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     simulated: bool = False
-    cost_usd: float | None = None
+    cost_usd: Decimal | None = None
 
 
 class Delta(BaseModel):
@@ -44,6 +45,7 @@ class Done(BaseModel):
     type: Literal["done"] = "done"
     finish_reason: Literal["stop", "length"]
     usage: Usage
+    actual_model: str | None = None
     elapsed_ms: float
     first_chunk_ms: float | None
 

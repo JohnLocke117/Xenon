@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import RFC_4122, UUID, uuid7
 
-type ResourcePrefix = Literal["chat", "msg", "run", "user", "pat"]
+type ResourcePrefix = Literal["chat", "msg", "run", "user", "pat", "llmc", "cred"]
 
 
 def new_resource_id() -> UUID:

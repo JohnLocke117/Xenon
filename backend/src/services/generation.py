@@ -16,7 +16,7 @@ from src.db.models.chat import RunStatus
 from src.db.resource_id import parse_resource_id
 from src.exceptions.problem_detail import ProblemDetail
 from src.llm.provider import Delta, Done, ProviderError
-from src.llm.service import load_provider
+from src.llm.service import ProviderConfiguration, load_provider
 from src.services.chat_runs import checkpoint, finish_run, prepare_run
 
 logger = logging.getLogger(__name__)
@@ -27,7 +27,9 @@ def sse(event: str, data: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-async def stream_run(accepted: RunView, settings: LLMSettings) -> AsyncGenerator[str]:
+async def stream_run(
+    accepted: RunView, settings: LLMSettings, configuration: ProviderConfiguration
+) -> AsyncGenerator[str]:
     """Stream a committed run, saving terminal output on completion or disconnect."""
     chat_id = parse_resource_id("chat", accepted.chat_id)
     run_id = parse_resource_id("run", accepted.id)
@@ -44,9 +46,8 @@ async def stream_run(accepted: RunView, settings: LLMSettings) -> AsyncGenerator
         async with asyncio.timeout(max(0, deadline - monotonic())):
             prepared = await asyncio.to_thread(prepare_run, chat_id, run_id, settings)
         if prepared is not None:
-            config = prepared.configuration
-            provider = load_provider(config.provider, config.settings)
-            async with aclosing(provider.generate(prepared.request)) as events:
+            provider = load_provider(configuration)
+            async with aclosing(provider.generate(prepared)) as events:
                 pending = asyncio.ensure_future(anext(events))
                 saved_chunks = 0
                 next_checkpoint = monotonic() + settings.llm_checkpoint_seconds

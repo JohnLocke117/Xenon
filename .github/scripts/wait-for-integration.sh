@@ -17,7 +17,7 @@ wait_for_status() {
 }
 
 wait_for_status Keycloak http://localhost:8081/realms/xenon/.well-known/openid-configuration 200
-wait_for_status Web http://localhost:3000/login 200
+wait_for_status Web http://localhost:3000/api/session 401
 # A request without a bearer token is rejected by Nginx itself. This token
 # passes the gateway's format check and must reach FastAPI to get a 401.
 wait_for_status 'API through gateway' http://localhost:8080/api/v1/health 401 \
