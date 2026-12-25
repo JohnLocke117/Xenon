@@ -46,7 +46,8 @@ from src.services.chat_search import continue_hit, preview_hit, search_budget, s
 from src.services.generation import stream_run
 
 router = APIRouter(prefix="/api/v1/chats", tags=["chats"])
-type ChatSession = Annotated[Session, Depends(get_db, scope="function")]
+# FastAPI supports function scope and closes this session before streaming starts.
+type ChatSession = Annotated[Session, Depends(get_db, scope="function")]  # NOSONAR
 type PageSize = Annotated[int, Query(ge=1, le=100)]
 type Cursor = Annotated[str | None, Query(max_length=1024)]
 
