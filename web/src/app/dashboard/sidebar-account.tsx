@@ -1,15 +1,18 @@
-import { LogOut, Settings, UserRound } from "lucide-react";
+import { DoorOpen, LogOut, Settings, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { settingsPaths } from "./settings/paths";
 
 export function SidebarAccount({
     expanded,
     profileName,
+    destination,
 }: {
     expanded: boolean;
     profileName: string;
+    destination: "chat" | "settings";
 }) {
     const [open, setOpen] = useState(false);
     const popupId = useId();
@@ -17,6 +20,9 @@ export function SidebarAccount({
     const trigger = useRef<HTMLButtonElement>(null);
     const logout = useRef<HTMLButtonElement>(null);
     const name = profileName.trim() || "Account";
+    const exitSettings = destination === "chat";
+    const shortcutLabel = exitSettings ? "Exit Settings" : "Settings";
+    const ShortcutIcon = exitSettings ? DoorOpen : Settings;
 
     useEffect(() => {
         if (!open) return;
@@ -110,11 +116,11 @@ export function SidebarAccount({
                 className="absolute end-[9px] bottom-2"
             >
                 <Link
-                    href="/dashboard/settings"
-                    aria-label="Settings"
-                    title="Settings"
+                    href={exitSettings ? "/dashboard" : settingsPaths.general}
+                    aria-label={shortcutLabel}
+                    title={shortcutLabel}
                 >
-                    <Settings size={18} aria-hidden="true" />
+                    <ShortcutIcon size={18} aria-hidden="true" />
                 </Link>
             </Button>
         </footer>

@@ -415,7 +415,7 @@ export function LLMConfigurations() {
     return (
         <Card id="llm-configurations">
             <CardHeader>
-                <CardTitle>LLM Configurations</CardTitle>
+                <CardTitle>Saved configurations</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
                 {error && (

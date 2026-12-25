@@ -3,6 +3,9 @@ import { expect, test, vi } from "vitest";
 import Dashboard from "@/app/dashboard/page";
 import PATPage from "@/app/dashboard/pats/page";
 import Settings from "@/app/dashboard/settings/page";
+import SettingsLayout from "@/app/dashboard/settings/layout";
+import LLMConfigurationsPage from "@/app/dashboard/settings/llm-configurations/page";
+import PersonalAccessTokensPage from "@/app/dashboard/settings/pats/page";
 import DashboardLayout from "@/app/dashboard/layout";
 import AuthError from "@/app/auth/error/page";
 import LandingPage from "@/app/page";
@@ -18,6 +21,7 @@ vi.mock("@/lib/config", () => ({
     config: () => ({ auth: { activity_seconds: 30 } }),
 }));
 vi.mock("next/navigation", () => ({
+    usePathname: () => "/dashboard/settings",
     useRouter: () => ({}),
     redirect: (path: string) => {
         throw new Error(path);
@@ -39,17 +43,17 @@ test("dashboard presents a chat composer and navigation to settings", async () =
     expect(page).toContain("Message Xenon");
     expect(page).toContain('aria-label="User profile: Alice"');
     expect(page).toContain('aria-label="Send message"');
+    expect(page).toContain('href="/dashboard/settings"');
     expect(page).toContain('disabled=""');
     const layout = renderToStaticMarkup(
         <DashboardLayout>
             <div />
         </DashboardLayout>
     );
-    expect(layout).toContain('href="/dashboard/settings"');
     expect(layout).toContain('id="logout"');
 });
 
-test("settings preserves account controls and handles token loading errors", async () => {
+test("settings groups account, models, and tokens behind shared navigation", async () => {
     vi.mocked(profile).mockImplementation(async () => ({
         deadline: 123,
         response: Response.json({
@@ -58,30 +62,62 @@ test("settings preserves account controls and handles token loading errors", asy
             role: "basic",
         }),
     }));
-    vi.mocked(loadPATPage).mockResolvedValueOnce({
-        now: 0,
-        deadline: 0,
-        response: new Response(null, { status: 403 }),
-    });
-    await expect(Settings()).rejects.toThrow("/login?expired=1");
-    vi.mocked(loadPATPage).mockResolvedValueOnce({
-        now: 0,
-        deadline: 0,
-        response: new Response(null, { status: 503 }),
-    });
-    await expect(Settings()).rejects.toThrow(
+    vi.mocked(loadPATPage).mockClear();
+    const general = await Settings();
+    const content = renderToStaticMarkup(general);
+    expect(content).toContain("alice@example.invalid");
+    expect(content).toContain("Permanently delete my account");
+    expect(content).not.toContain("Create token");
+    expect(content).not.toContain("New configuration");
+
+    const shell = renderToStaticMarkup(
+        await SettingsLayout({ children: general })
+    );
+    expect(shell).toContain('aria-label="Settings"');
+    expect(shell).toContain('aria-labelledby="settings-general"');
+    expect(shell).toContain('aria-labelledby="settings-ai"');
+    expect(shell).toContain('aria-labelledby="settings-developer"');
+    expect(shell).toContain('aria-label="Account"');
+    expect(shell).toContain('aria-label="Exit Settings"');
+    expect(shell).toContain('aria-label="User profile: Alice"');
+    expect(shell).toContain('href="/dashboard"');
+    expect(shell).toContain('href="/dashboard/settings/llm-configurations"');
+    expect(shell).toContain('href="/dashboard/settings/pats"');
+    expect(shell).toContain('aria-current="page"');
+
+    const models = renderToStaticMarkup(await LLMConfigurationsPage());
+    expect(models).toContain("LLM Configurations");
+    expect(models).toContain("New configuration");
+    expect(vi.mocked(loadPATPage)).not.toHaveBeenCalled();
+});
+
+test("the token page handles expired sessions and token service failures", async () => {
+    vi.mocked(loadPATPage)
+        .mockResolvedValueOnce({
+            now: 0,
+            deadline: 0,
+            response: new Response(null, { status: 403 }),
+        })
+        .mockResolvedValueOnce({
+            now: 0,
+            deadline: 0,
+            response: new Response(null, { status: 503 }),
+        })
+        .mockResolvedValueOnce({
+            now: 0,
+            deadline: 123,
+            response: Response.json([]),
+        });
+    await expect(PersonalAccessTokensPage()).rejects.toThrow(
+        "/login?expired=1"
+    );
+    await expect(PersonalAccessTokensPage()).rejects.toThrow(
         "Could not load personal access tokens"
     );
-    vi.mocked(loadPATPage).mockResolvedValueOnce({
-        now: 0,
-        deadline: 123,
-        response: Response.json([]),
-    });
-    const page = renderToStaticMarkup(await Settings());
-    expect(page).toContain("alice@example.invalid");
-    expect(page).toContain("Personal access tokens");
-    expect(page).toContain("Permanently delete my account");
-    expect(() => PATPage()).toThrow("/dashboard/settings");
+    const page = renderToStaticMarkup(await PersonalAccessTokensPage());
+    expect(page).toContain("Personal Access Tokens");
+    expect(page).toContain("Create token");
+    expect(() => PATPage()).toThrow("/dashboard/settings/pats");
 });
 
 test("the signed-out root shows only the Keycloak login action", async () => {

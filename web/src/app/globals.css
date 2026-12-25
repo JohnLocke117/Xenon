@@ -46,8 +46,3 @@ body {
         border-color: var(--border);
     }
 }
-
-/* Dashboard settings and account pages use the shared dashboard chrome. */
-.dashboard-shell:has(.chat-workspace) .dashboard-chrome {
-    display: none;
-}

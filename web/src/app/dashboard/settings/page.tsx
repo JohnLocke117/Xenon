@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { logout } from "@/app/actions/logout";
 import { Button } from "@/components/ui/button";
@@ -9,36 +10,19 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { loadPATPage, profile } from "@/lib/backend";
-import { config } from "@/lib/config";
-import type { XenonUser } from "@/types/xenon";
-import { LLMConfigurations } from "./llm-configurations";
-import { Activity } from "../activity";
-import { PATManager, type PATMetadata } from "../pats/pat-manager";
+import { profile } from "@/lib/backend";
+import { getSettingsAccount } from "./account";
+import { settingsPaths } from "./paths";
 
 export default async function SettingsPage() {
-    const { response, deadline } = await profile("GET");
-    const user: XenonUser = await response.json();
-    const pats = await loadPATPage();
-    if (pats.response.status === 401 || pats.response.status === 403)
-        redirect("/login?expired=1");
-    if (!pats.response.ok) throw Error("Could not load personal access tokens");
-    const tokens: PATMetadata[] = await pats.response.json();
+    const { user } = await getSettingsAccount();
+
     return (
-        <main className="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-            <Activity
-                deadline={Math.min(deadline, pats.deadline)}
-                interval={config().auth.activity_seconds * 1000}
-            />
-            <p className="mb-2 text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-                Your account
-            </p>
-            <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-                Manage your profile and access to Xenon.
-            </p>
-            <div className="mt-8 space-y-5">
-                <LLMConfigurations />
+        <>
+            <h1 className="mb-6 text-2xl font-semibold tracking-tight sm:text-3xl">
+                Account
+            </h1>
+            <div className="space-y-5">
                 <Card>
                     <CardHeader>
                         <CardTitle>Profile</CardTitle>
@@ -57,9 +41,14 @@ export default async function SettingsPage() {
                                 const name = String(
                                     data.get("name") ?? ""
                                 ).trim();
-                                if (name && name.length <= 255)
+                                if (name && name.length <= 255) {
                                     await profile("PATCH", name);
-                                redirect("/dashboard/settings");
+                                    revalidatePath(
+                                        settingsPaths.general,
+                                        "layout"
+                                    );
+                                }
+                                redirect(settingsPaths.general);
                             }}
                         >
                             <label className="w-full space-y-2 text-sm font-medium">
@@ -77,17 +66,6 @@ export default async function SettingsPage() {
                 </Card>
                 <Card>
                     <CardHeader>
-                        <CardTitle>Personal access tokens</CardTitle>
-                        <CardDescription>
-                            Create and manage tokens for direct API access.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <PATManager tokens={tokens} now={pats.now} />
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader>
                         <CardTitle>Delete account</CardTitle>
                         <CardDescription>
                             Permanently remove your Xenon and Keycloak accounts.
@@ -95,7 +73,7 @@ export default async function SettingsPage() {
                     </CardHeader>
                     <CardContent>
                         <details className="text-sm">
-                            <summary className="cursor-pointer text-red-300 hover:text-red-200">
+                            <summary className="cursor-pointer font-medium text-destructive hover:underline">
                                 Delete my account
                             </summary>
                             <form
@@ -125,6 +103,6 @@ export default async function SettingsPage() {
                     </CardContent>
                 </Card>
             </div>
-        </main>
+        </>
     );
 }

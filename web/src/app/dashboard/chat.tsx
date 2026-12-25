@@ -1,17 +1,9 @@
 "use client";
 
-import { PanelLeft, Plus, Search, X } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import {
-    useCallback,
-    useEffect,
-    useRef,
-    useState,
-    useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { XenonIcon } from "@/components/xenon-icon";
-import { Drawer } from "@/components/ui/drawer";
 import {
     chatFetch,
     ChatHttpError,
@@ -20,7 +12,15 @@ import {
     type SavedChat,
 } from "@/lib/chat-client";
 import { cn } from "@/lib/utils";
-import { SidebarAccount } from "./sidebar-account";
+import {
+    useDesktopWorkspace,
+    workspaceActionClassName,
+    workspaceClassName,
+    workspaceLabelClassName,
+    workspacePanelClassName,
+    WorkspaceNavigationButton,
+    WorkspaceSidebar,
+} from "./workspace-sidebar";
 import { ChatSearch } from "./chat-search";
 import { ChatActionDialog, ChatRow, type ChatAction } from "./chat-management";
 import { Conversation } from "./conversation";
@@ -32,18 +32,6 @@ async function fetchList(signal: AbortSignal, next?: string) {
     return readChatList(await response.json());
 }
 
-// Keep the transcript mounted when history moves into the mobile drawer.
-const desktopQuery = "(min-width: 48rem)";
-function subscribeToLayout(change: () => void) {
-    const media = window.matchMedia?.(desktopQuery);
-    media?.addEventListener("change", change);
-    return () => media?.removeEventListener("change", change);
-}
-function isDesktopLayout() {
-    return window.matchMedia?.(desktopQuery).matches ?? true;
-}
-const initialDesktopLayout = () => true;
-
 export function Chat({
     initialChatId,
     profileName = "Account",
@@ -52,11 +40,7 @@ export function Chat({
     profileName?: string;
 }) {
     const router = useRouter();
-    const desktop = useSyncExternalStore(
-        subscribeToLayout,
-        isDesktopLayout,
-        initialDesktopLayout
-    );
+    const desktop = useDesktopWorkspace();
     const [historyExpanded, setHistoryExpanded] = useState(true);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [selection, setSelection] = useState<{
@@ -360,82 +344,19 @@ export function Chat({
         else setActionDialog({ action, chat });
     }
 
-    const actionStyle =
-        "relative h-11 w-full justify-start gap-0 overflow-hidden p-0";
-    const labelStyle = cn(
-        "min-w-0 truncate pe-2 motion-safe:transition-opacity",
-        expanded ? "opacity-100 motion-safe:delay-75" : "opacity-0"
-    );
+    const actionStyle = workspaceActionClassName;
+    const labelStyle = workspaceLabelClassName(expanded);
     const sidebar = (
-        <nav aria-label="Workspace" className="flex h-full min-h-0 flex-col">
-            <div className="flex shrink-0 items-center justify-between border-b px-[9px] py-2">
-                {desktop ? (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        className={cn("group", actionStyle)}
-                        aria-label={
-                            expanded ? "Collapse sidebar" : "Expand sidebar"
-                        }
-                        title={expanded ? "Collapse sidebar" : "Expand sidebar"}
-                        aria-expanded={expanded}
-                        aria-controls="saved-conversations"
-                        onClick={() => setHistoryExpanded((open) => !open)}
-                    >
-                        <span className="relative grid size-11 shrink-0 place-items-center">
-                            <XenonIcon
-                                size={24}
-                                className={cn(
-                                    "motion-safe:transition-opacity",
-                                    !expanded &&
-                                        "group-hover:opacity-0 group-focus-visible:opacity-0"
-                                )}
-                            />
-                            <PanelLeft
-                                size={19}
-                                aria-hidden="true"
-                                className={cn(
-                                    "absolute opacity-0 motion-safe:transition-opacity",
-                                    !expanded &&
-                                        "group-hover:opacity-100 group-focus-visible:opacity-100"
-                                )}
-                            />
-                        </span>
-                        <span
-                            className={cn(
-                                labelStyle,
-                                "text-base font-semibold tracking-tight"
-                            )}
-                        >
-                            Xenon
-                        </span>
-                        <PanelLeft
-                            size={17}
-                            aria-hidden="true"
-                            className={cn(
-                                "ms-auto me-3 shrink-0 opacity-0 motion-safe:transition-opacity",
-                                expanded &&
-                                    "group-hover:opacity-100 group-focus-visible:opacity-100"
-                            )}
-                        />
-                    </Button>
-                ) : (
-                    <>
-                        <span className="flex items-center gap-2.5 ps-3 text-base font-semibold tracking-tight">
-                            <XenonIcon size={24} /> Xenon
-                        </span>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Close navigation"
-                            onClick={() => setDrawerOpen(false)}
-                        >
-                            <X size={18} aria-hidden="true" />
-                        </Button>
-                    </>
-                )}
-            </div>
+        <WorkspaceSidebar
+            desktop={desktop}
+            expanded={expanded}
+            drawerOpen={drawerOpen}
+            onToggle={() => setHistoryExpanded((open) => !open)}
+            onClose={() => setDrawerOpen(false)}
+            controls="saved-conversations"
+            profileName={profileName}
+            destination="settings"
+        >
             <div className="grid shrink-0 gap-1 px-[9px] py-3">
                 <Button
                     type="button"
@@ -599,49 +520,19 @@ export function Chat({
                     )}
                 </div>
             </section>
-            <SidebarAccount expanded={expanded} profileName={profileName} />
-        </nav>
+        </WorkspaceSidebar>
     );
 
     return (
-        <main className="chat-workspace flex h-dvh min-w-0 bg-background text-foreground md:gap-3 md:p-3">
-            {desktop ? (
-                <aside
-                    className={cn(
-                        "hidden min-h-0 shrink-0 border border-card bg-muted md:block motion-safe:transition-[width,border-radius] motion-safe:duration-200 motion-safe:ease-out",
-                        expanded
-                            ? "w-64 rounded-panel lg:w-72"
-                            : "w-16 rounded-surface"
-                    )}
-                >
-                    {sidebar}
-                </aside>
-            ) : (
-                <Drawer
-                    id="workspace-drawer"
-                    label="Workspace navigation"
-                    open={drawerOpen}
-                    onClose={() => setDrawerOpen(false)}
-                    className="bg-muted"
-                >
-                    {sidebar}
-                </Drawer>
-            )}
-            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:rounded-panel md:border">
+        <main className={workspaceClassName}>
+            {sidebar}
+            <div className={workspacePanelClassName}>
                 {!desktop && (
-                    <Button
+                    <WorkspaceNavigationButton
                         ref={drawerTrigger}
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Open navigation"
-                        aria-expanded={drawerOpen}
-                        aria-controls="workspace-drawer"
-                        className="absolute start-2 top-1 z-10"
-                        onClick={() => setDrawerOpen(true)}
-                    >
-                        <PanelLeft size={19} aria-hidden="true" />
-                    </Button>
+                        open={drawerOpen}
+                        onOpen={() => setDrawerOpen(true)}
+                    />
                 )}
                 {(createNotice || (!actionDialog && managementError)) && (
                     <p

@@ -228,8 +228,17 @@ def verify(expire: str) -> None:
         assert client.post(pat_api, json=spec).status_code == 403
         old_pat_page = client.get(ui + "/dashboard/pats")
         assert old_pat_page.status_code in {307, 308}
-        assert old_pat_page.headers["location"] == "/dashboard/settings"
-        assert client.get(ui + "/dashboard/settings").status_code == 200
+        assert old_pat_page.headers["location"] == "/dashboard/settings/pats"
+        assert (
+            "Create token"
+            in client.get(ui + "/dashboard/settings/pats").raise_for_status().text
+        )
+        assert (
+            "New configuration"
+            in client.get(ui + "/dashboard/settings/llm-configurations")
+            .raise_for_status()
+            .text
+        )
 
         def issue_pat() -> tuple[str, dict[str, str]]:
             created = client.post(pat_api, headers=mutation, json=spec)

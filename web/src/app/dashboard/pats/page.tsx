@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
+import { settingsPaths } from "../settings/paths";
 
 export default function PATPage() {
-    redirect("/dashboard/settings");
+    redirect(settingsPaths.pats);
 }

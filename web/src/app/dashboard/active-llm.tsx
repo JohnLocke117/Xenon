@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { settingsPaths } from "./settings/paths";
 import {
     llm,
     providerName,
@@ -30,7 +31,6 @@ export function ModelPicker({
     const [activationError, setActivationError] = useState("");
     const [refresh, setRefresh] = useState(0);
     const trigger = useRef<HTMLButtonElement>(null);
-    const settingsUrl = "/dashboard/settings#llm-configurations";
 
     useEffect(() => {
         if (switching) return;
@@ -267,7 +267,9 @@ export function ModelPicker({
                     variant="ghost"
                     className="w-full justify-start border-t"
                 >
-                    <Link href={settingsUrl}>Manage configurations</Link>
+                    <Link href={settingsPaths.models}>
+                        Manage configurations
+                    </Link>
                 </Button>
             </div>
         </div>
