@@ -8,7 +8,7 @@ export function Appearance() {
             <p>Use Light or Dark, or follow your device with System.</p>
             <div className="max-w-[380px]">
                 <Select
-                    label="Color mode"
+                    label="Mode"
                     value={mode}
                     onValueChange={(v) => {
                         if (v === "light" || v === "dark" || v === "system")

@@ -70,8 +70,12 @@ export function SettingsWorkspace({
                                     href={href}
                                     current={pathname === href}
                                     label={label}
-                                    icon={<Icon />}
-                                    layout={expanded ? "standard" : "rail"}
+                                    {...(expanded
+                                        ? { layout: "history" as const }
+                                        : {
+                                              layout: "rail" as const,
+                                              icon: <Icon />,
+                                          })}
                                     onClick={(event) => {
                                         if (
                                             event.metaKey ||

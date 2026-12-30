@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, EmptyState, Card } from "@johnlocke117/compass-ui";
-import { Plus, Box } from "lucide-react";
+import { Box } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -163,13 +163,13 @@ export function LLMConfigurations() {
                 <h1 className="font-editorial text-4xl sm:text-[40px]">
                     Model configurations
                 </h1>
-                <p className="order-1 w-full text-muted-foreground">
+                <p className="order-1 mt-3 w-full text-muted-foreground">
                     The active model applies to future messages across your
                     account.
                 </p>
                 {configs?.length === 0 && (
                     <EmptyState
-                        className="order-2 mt-20 w-full"
+                        className="order-2 mt-36 mb-5 w-full"
                         layout="onboarding"
                         icon={<Box />}
                         heading="Connect your first model"
@@ -180,7 +180,7 @@ export function LLMConfigurations() {
                 )}
                 <Button
                     ref={addCard}
-                    leadingIcon={<Plus />}
+
                     aria-haspopup="dialog"
                     className={
                         configs?.length === 0 ? "order-3 mx-auto" : undefined
@@ -216,7 +216,7 @@ export function LLMConfigurations() {
                     Loading configurations…
                 </p>
             )}
-            <ul className="grid gap-6 pt-12">
+            <ul className="grid gap-6 pt-9">
                 {configs?.map((item) => {
                     const selected = active?.configuration?.id === item.id;
                     return (
@@ -232,6 +232,11 @@ export function LLMConfigurations() {
                                 className="model-card"
                             >
                                 <div className="w-full space-y-1">
+                                    <Box
+                                        aria-hidden
+                                        size={20}
+                                        className="absolute start-7 top-6"
+                                    />
                                     <div className="absolute top-4 end-4">
                                         <ConfigurationDeleteButton
                                             name={item.name}
@@ -248,7 +253,13 @@ export function LLMConfigurations() {
                                     </div>
                                     <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
                                         <span className="font-medium">
-                                            {providerName[item.provider]}
+                                            {providerName[item.provider]}{" "}
+                                            <span
+                                                aria-hidden
+                                                className="ms-3 me-1"
+                                            >
+                                                /
+                                            </span>
                                         </span>
                                         <span className="block font-mono wrap-anywhere">
                                             {item.model}
@@ -310,9 +321,7 @@ export function LLMConfigurations() {
                                         </Button>
                                     )}
                                     <Button
-                                        appearance={
-                                            selected ? "secondary" : "primary"
-                                        }
+                                        appearance="secondary"
                                         className="ms-auto"
                                         disabled={
                                             busy || blocked || active === null

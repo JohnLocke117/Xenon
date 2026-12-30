@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, PanelLeft } from "lucide-react";
+import {
+    ArrowLeft,
+    Menu,
+    PanelLeft,
+    PanelLeftClose,
+    PanelLeftOpen,
+} from "lucide-react";
 import { useSyncExternalStore, type ReactNode, type Ref } from "react";
 
 import { Drawer, IconButton } from "@johnlocke117/compass-ui";
@@ -14,7 +20,7 @@ export const workspaceClassName =
 export const workspacePanelClassName =
     "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background";
 export const workspaceActionClassName =
-    "relative flex h-10 w-full items-center overflow-hidden rounded-control text-sm font-medium hover:bg-accent disabled:opacity-50";
+    "relative flex h-10 w-full items-center overflow-hidden rounded-control text-sm text-muted-foreground font-medium hover:bg-accent disabled:opacity-50";
 
 export function workspaceLabelClassName(expanded: boolean) {
     return cn(
@@ -56,7 +62,7 @@ export function WorkspaceNavigationButton({
             <IconButton
                 ref={ref}
                 appearance="quiet"
-                icon={<PanelLeft />}
+                icon={<Menu />}
                 id="workspace-trigger"
                 aria-label="Open navigation"
                 aria-expanded={open}
@@ -123,7 +129,7 @@ export function WorkspaceSidebar({
             ) : (
                 <div className="flex h-[68px] shrink-0 items-center justify-between px-3">
                     {expanded && (
-                        <span className="flex items-center gap-3 ps-1 font-editorial text-2xl">
+                        <span className="flex items-center gap-3 ps-1 text-xl font-semibold">
                             <XenonIcon size={32} />
                             Xenon
                         </span>
@@ -133,9 +139,9 @@ export function WorkspaceSidebar({
                             appearance="quiet"
                             icon={
                                 expanded ? (
-                                    <PanelLeft />
+                                    <PanelLeftClose />
                                 ) : (
-                                    <XenonIcon size={28} />
+                                    <PanelLeftOpen />
                                 )
                             }
                             aria-label={
@@ -163,7 +169,7 @@ export function WorkspaceSidebar({
         <aside
             className={cn(
                 "hidden min-h-0 shrink-0 bg-[var(--compass-color-bg-sidebar)] md:block motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
-                expanded ? "w-[264px]" : "w-[68px]"
+                expanded ? "w-[264px]" : "w-16"
             )}
         >
             {sidebar}

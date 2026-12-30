@@ -37,8 +37,9 @@ export function ChatRow({
     return (
         <li
             className={cn(
-                "group flex min-w-0 items-center rounded-control hover:bg-accent",
-                selected && "bg-[var(--compass-color-accent-surface)]"
+                "group relative flex min-w-0 items-center rounded-control text-muted-foreground hover:bg-accent",
+                selected &&
+                    "bg-[var(--compass-color-accent-surface)] text-[var(--compass-color-accent-text-default)] before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-[var(--compass-color-accent-base)]"
             )}
         >
             <button
@@ -101,7 +102,7 @@ export function ChatActionDialog({
         >
             <Dialog.Content
                 className="x-dialog chat-confirmation"
-                confirmation
+                dismissLabel="Close conversation dialog"
                 heading={
                     renaming ? "Rename conversation" : "Delete conversation?"
                 }
@@ -135,21 +136,19 @@ export function ChatActionDialog({
                             {error}
                         </p>
                     )}
-                    <div className="flex flex-wrap justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2 border-t pt-6">
                         <Button
                             ref={cancelButton}
                             type="button"
-                            appearance="quiet"
-                            size="sm"
+                            appearance="secondary"
                             disabled={busy}
                             onClick={dismiss}
                         >
-                            {renaming ? "Cancel" : "Keep chat"}
+                            Cancel
                         </Button>
                         <Button
                             type="submit"
                             intent={renaming ? "default" : "destructive"}
-                            size="sm"
                             disabled={busy || (renaming && !title.trim())}
                         >
                             {renaming ? "Save title" : "Delete permanently"}

@@ -19,7 +19,7 @@ export default async function SettingsPage() {
             <h1 className="mb-2 font-editorial text-4xl sm:text-[40px]">
                 Account
             </h1>
-            <div className="divide-y [&>section]:space-y-5 [&>section]:py-10">
+            <div className="divide-y [&>section]:space-y-6 [&>section]:pt-10 [&>section]:pb-12 [&>section>p]:text-muted-foreground">
                 <section>
                     <h2 className="font-editorial text-[28px]">Profile</h2>
 
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
                         {user.email} · {user.role}
                     </p>
                     <form
-                        className="flex max-w-lg flex-col items-start gap-3 sm:flex-row sm:items-end"
+                        className="grid max-w-[464px] grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,380px)_auto] [&>button]:justify-self-start"
                         action={async (data) => {
                             "use server";
                             const name = String(data.get("name") ?? "").trim();

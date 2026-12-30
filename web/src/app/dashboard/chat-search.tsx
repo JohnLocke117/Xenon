@@ -1,7 +1,7 @@
 "use client";
 
 import { MessageMarkdown } from "./message-markdown";
-import { MessageSquare, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
     Button,
@@ -65,6 +65,7 @@ export function ChatSearch({
     const request = useRef<AbortController | null>(null);
     const searchTimer = useRef<number | undefined>(undefined);
     const match = useRef<HTMLLIElement>(null);
+    const previewScroller = useRef<HTMLDivElement>(null);
     const previewHeader = useRef<HTMLHeadingElement>(null);
 
     const searchInput = useRef<HTMLInputElement>(null);
@@ -105,7 +106,17 @@ export function ChatSearch({
         if (!preview) return;
         const destination = match.current ?? previewHeader.current;
         destination?.focus({ preventScroll: true });
-        destination?.scrollIntoView?.({ block: "nearest" });
+        const scroller = previewScroller.current;
+        if (scroller && destination) {
+            const target = destination.getBoundingClientRect();
+            const viewport = scroller.getBoundingClientRect();
+            if (
+                target.top < viewport.top ||
+                target.top > viewport.bottom - 64
+            ) {
+                destination.scrollIntoView?.({ block: "start" });
+            }
+        }
     }, [preview]);
 
     async function perform(action: (signal: AbortSignal) => Promise<void>) {
@@ -257,7 +268,7 @@ export function ChatSearch({
     const resultPanel = failedQuery ? (
         <EmptyState
             role="alert"
-            icon={<Search />}
+            icon={<CircleAlert className="text-destructive" />}
             layout="centered"
             heading="Couldn’t load results"
             action={
@@ -285,59 +296,70 @@ export function ChatSearch({
                     loadMore();
             }}
         >
-            <div key={resultScope}>
+            <div
+                key={resultScope}
+                className="flex min-h-full flex-col gap-4 py-3"
+            >
                 {items.length > 0 ? (
-                    <ul
-                        className="space-y-1 motion-safe:transition-opacity data-[loading=true]:opacity-70"
-                        data-loading={loadingResults}
-                        aria-label={
-                            results?.term
-                                ? "Search results"
+                    <>
+                        <p className="text-sm font-medium text-muted-foreground">
+                            {results?.term
+                                ? "Matching conversations"
                                 : results?.archived
                                   ? "Archived conversations"
-                                  : "Recent conversations"
-                        }
-                    >
-                        {items.map((hit) => (
-                            <li key={hit.message_id ?? hit.chat_id}>
-                                <Button
-                                    type="button"
-                                    appearance="quiet"
-                                    disabled={busy}
-                                    onClick={() => open(hit)}
-                                    className="search-result"
-                                >
-                                    <MessageSquare
-                                        size={16}
-                                        aria-hidden="true"
-                                        className="shrink-0 text-muted-foreground"
-                                    />
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block truncate">
-                                            {hit.title}
+                                  : "Recent conversations"}
+                        </p>
+                        <ul
+                            className="divide-y border-b motion-safe:transition-opacity data-[loading=true]:opacity-70"
+                            data-loading={loadingResults}
+                            aria-label={
+                                results?.term
+                                    ? "Search results"
+                                    : results?.archived
+                                      ? "Archived conversations"
+                                      : "Recent conversations"
+                            }
+                        >
+                            {items.map((hit) => (
+                                <li key={hit.message_id ?? hit.chat_id}>
+                                    <Button
+                                        type="button"
+                                        appearance="quiet"
+                                        disabled={busy}
+                                        onClick={() => open(hit)}
+                                        className="search-result"
+                                    >
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate">
+                                                {hit.title}
+                                            </span>
+                                            {hit.snippet &&
+                                                hit.snippet !== hit.title && (
+                                                    <span className="mt-2 block truncate text-xs font-normal text-muted-foreground">
+                                                        {hit.snippet}
+                                                    </span>
+                                                )}
                                         </span>
-                                        {hit.snippet &&
-                                            hit.snippet !== hit.title && (
-                                                <span className="block truncate text-xs font-normal text-muted-foreground">
-                                                    {hit.snippet}
-                                                </span>
-                                            )}
-                                    </span>
-                                    {(hit.message_id || hit.archived) && (
-                                        <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                                            {hit.archived
-                                                ? "Archived"
-                                                : "Message"}
-                                        </span>
-                                    )}
-                                </Button>
-                            </li>
-                        ))}
-                    </ul>
+                                        {hit.archived && (
+                                            <span className="sr-only">
+                                                Archived
+                                            </span>
+                                        )}
+                                        <ChevronRight
+                                            size={16}
+                                            aria-hidden
+                                            className="shrink-0 text-muted-foreground"
+                                        />
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
+                    </>
                 ) : (
                     !loadingResults &&
                     !listNotice && (
                         <EmptyState
+                            className="my-auto"
                             icon={<Search />}
                             layout="centered"
                             action={
@@ -389,9 +411,8 @@ export function ChatSearch({
                 {nextCursor && viewMatchesFilter && (
                     <Button
                         type="button"
-                        size="sm"
-                        appearance="quiet"
-                        className="mt-1"
+                        appearance="secondary"
+                        className="mt-auto self-start"
                         disabled={loadingResults}
                         onClick={loadMore}
                     >
@@ -442,10 +463,14 @@ export function ChatSearch({
                         <div className="flex shrink-0 flex-col gap-3">
                             <div className="min-w-0 flex-1">
                                 <SearchInput
-                                    label="Search titles and messages"
+                                    label="Search"
                                     ref={searchInput}
                                     clearLabel="Clear search"
-                                    placeholder="Search titles and messages"
+                                    placeholder={
+                                        archived
+                                            ? "Search archived chats"
+                                            : "Search chat titles and messages"
+                                    }
                                     value={query}
                                     maxLength={200}
                                     onChange={(event) =>
@@ -478,11 +503,14 @@ export function ChatSearch({
                         />
                     </div>
                     {preview && (
-                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1">
+                        <div
+                            ref={previewScroller}
+                            className="min-h-0 flex-1 scroll-pt-16 space-y-6 overflow-y-auto overscroll-contain pe-2"
+                        >
                             <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--compass-color-bg-raised)] py-2">
                                 <Button
                                     appearance="quiet"
-                                    size="sm"
+                                    leadingIcon={<ChevronLeft />}
                                     onClick={() => {
                                         request.current?.abort();
                                         setBusy(false);
@@ -495,24 +523,23 @@ export function ChatSearch({
                                 >
                                     Back to results
                                 </Button>
-                                <Button
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={continuePreview}
-                                >
-                                    Continue on this branch
-                                </Button>
                             </div>
-                            <div className="border-b pb-3">
-                                <h3
-                                    ref={previewHeader}
-                                    tabIndex={-1}
-                                    className="text-xl font-semibold wrap-anywhere"
-                                >
-                                    {preview.chat.title}
-                                </h3>
+                            <div className="border-b pb-6">
+                                <div className="flex items-start justify-between gap-3">
+                                    <h3
+                                        ref={previewHeader}
+                                        tabIndex={-1}
+                                        className="mb-3 font-editorial text-[32px] leading-10 wrap-anywhere"
+                                    >
+                                        {preview.chat.title}
+                                    </h3>
+                                    <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs">
+                                        Read only
+                                    </span>
+                                </div>
                                 <p className="text-sm text-muted-foreground">
-                                    Read-only branch preview
+                                    Your current branch stays selected until you
+                                    choose to continue here.
                                     {preview.chat.archived_at
                                         ? " · Archived"
                                         : ""}
@@ -533,7 +560,7 @@ export function ChatSearch({
                                 </Button>
                             )}
                             <ol
-                                className="space-y-3"
+                                className="space-y-8"
                                 aria-label="Preview messages"
                             >
                                 {preview.history.items.map((message) => {
@@ -546,14 +573,14 @@ export function ChatSearch({
                                             ref={matched ? match : undefined}
                                             className={
                                                 matched
-                                                    ? "rounded-surface border border-primary bg-card p-3"
-                                                    : "rounded-surface border bg-card p-3"
+                                                    ? "rounded-control bg-[var(--compass-color-accent-surface)] p-3"
+                                                    : "py-3"
                                             }
                                         >
-                                            <p className="text-sm font-semibold">
+                                            <p className="mb-3 text-sm font-semibold text-muted-foreground">
                                                 {message.role === "user"
                                                     ? "You"
-                                                    : "Assistant"}
+                                                    : "Xenon"}
                                                 {matched
                                                     ? " · Search match"
                                                     : ""}
@@ -609,6 +636,13 @@ export function ChatSearch({
                                 </p>
                             )}
                         </div>
+                    )}
+                    {preview && (
+                        <footer className="flex shrink-0 justify-end border-t pt-5">
+                            <Button disabled={busy} onClick={continuePreview}>
+                                Continue on this branch
+                            </Button>
+                        </footer>
                     )}
                 </div>
             </Dialog.Content>

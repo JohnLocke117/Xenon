@@ -1,7 +1,7 @@
 "use client";
 import { Button, Skeleton } from "@johnlocke117/compass-ui";
 
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, CircleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -395,7 +395,7 @@ export function Chat({
                     <span className="grid size-11 shrink-0 place-items-center">
                         <Search size={17} aria-hidden="true" />
                     </span>
-                    <span className={labelStyle}>Search conversations</span>
+                    <span className={labelStyle}>Search</span>
                 </button>
             </div>
             <section
@@ -418,7 +418,7 @@ export function Chat({
                 </h2>
                 <div
                     ref={historyScroller}
-                    className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-3"
+                    className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2.5 pb-3"
                     onScroll={(event) => {
                         if (historyVisible)
                             historyScrollTop.current =
@@ -426,26 +426,26 @@ export function Chat({
                     }}
                 >
                     {notice ? (
-                        <div className="space-y-2">
-                            <strong className="block text-sm">
-                                Couldn’t load history
+                        <div className="space-y-5 px-3 pt-3">
+                            <strong className="flex items-center gap-2 text-sm font-medium text-destructive">
+                                <CircleAlert size={16} aria-hidden /> History
+                                unavailable
                             </strong>
                             <p
                                 role="alert"
-                                className="text-sm text-destructive"
+                                className="text-sm text-muted-foreground"
                             >
                                 {notice}
                             </p>
                             <Button
-                                appearance="quiet"
-                                size="sm"
+                                appearance="secondary"
                                 onClick={() => {
                                     setNotice("");
                                     setLoaded(false);
                                     void refresh();
                                 }}
                             >
-                                Refresh conversations
+                                Try again
                             </Button>
                         </div>
                     ) : !loaded ? (
@@ -456,10 +456,11 @@ export function Chat({
                             <span className="sr-only">
                                 Loading conversations…
                             </span>
-                            {[1, 2, 3].map((key) => (
+                            {[76, 94, 54, 83, 72, 87].map((width) => (
                                 <Skeleton
-                                    key={key}
-                                    className="my-6 block w-full"
+                                    key={width}
+                                    style={{ width: width + "%" }}
+                                    className="my-6 block"
                                 />
                             ))}
                         </p>

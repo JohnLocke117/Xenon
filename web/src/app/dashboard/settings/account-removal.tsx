@@ -9,12 +9,12 @@ export function AccountRemoval({
         <Dialog.Root>
             <Dialog.Trigger>
                 <Button appearance="secondary" intent="destructive">
-                    Permanently delete my account
+                    Delete my account
                 </Button>
             </Dialog.Trigger>
             <Dialog.Content
                 className="x-dialog account-removal"
-                confirmation
+                dismissLabel="Close account removal"
                 heading="Delete account?"
                 description="Your Xenon and Keycloak accounts will be permanently removed. This can’t be undone."
             >
@@ -26,15 +26,16 @@ export function AccountRemoval({
                         label="Type DELETE to confirm"
                         name="confirm"
                         required
+                        placeholder="DELETE"
                         pattern="DELETE"
                         autoComplete="off"
                     />
-                    <div className="flex flex-wrap justify-end gap-3">
+                    <div className="flex flex-wrap justify-end gap-3 border-t pt-5">
                         <Dialog.Close>
-                            <Button appearance="quiet">Cancel</Button>
+                            <Button appearance="secondary">Cancel</Button>
                         </Dialog.Close>
                         <Button type="submit" intent="destructive">
-                            Permanently delete my account
+                            Delete account
                         </Button>
                     </div>
                 </form>

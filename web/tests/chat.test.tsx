@@ -158,7 +158,7 @@ test("Enter creates a chat and sends the first draft without remounting the comp
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a chat" })).toBeNull();
     expect(composer.disabled).toBe(false);
-    await screen.findByText("mock", { selector: "span" });
+    await screen.findByText("Default", { selector: "span" });
     const text = "First line\nSecond line";
     fireEvent.change(composer, { target: { value: text } });
     fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
@@ -216,7 +216,7 @@ test("keeps the first draft available when creating a chat fails", async () => {
             );
     }, []);
     render(<Chat initialChatId={null} />);
-    await screen.findByText("mock", { selector: "span" });
+    await screen.findByText("Default", { selector: "span" });
     compose("Keep my first draft");
 
     await screen.findByText("Could not create chat.");
@@ -390,12 +390,12 @@ test("switches the account model from the composer and keeps the draft through a
     const picker = await screen.findByRole<HTMLButtonElement>("combobox", {
         name: "Choose model",
     });
-    await waitFor(() => expect(picker.textContent).toContain("mock · First"));
+    await waitFor(() => expect(picker.textContent).toContain("First"));
     fireEvent.change(composer, { target: { value: "Keep this draft" } });
     async function selectSecond() {
         fireEvent.keyDown(picker, { key: "ArrowDown" });
         const option = await screen.findByRole("option", {
-            name: "mock · Second",
+            name: "Second",
         });
         fireEvent.keyDown(option, { key: "Enter" });
     }
@@ -557,7 +557,7 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
         ).toBe(false)
     );
     await chooseChatAction("Project notes", "Delete");
-    fireEvent.click(screen.getByRole("button", { name: "Keep chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(
         screen.queryByRole("button", { name: "Delete permanently" })
     ).toBeNull();
@@ -1098,6 +1098,11 @@ test.each(["regenerate", "edit"] as const)(
             fireEvent.click(
                 within(original).getByRole("button", { name: "Edit message" })
             );
+            expect(
+                screen.getByRole<HTMLTextAreaElement>("textbox", {
+                    name: "Message Xenon",
+                }).disabled
+            ).toBe(true);
             fireEvent.change(
                 screen.getByRole("textbox", { name: "Edit message" }),
                 { target: { value: question } }
@@ -1393,7 +1398,7 @@ test("offers setup instead of a composer when no models exist", async () => {
               : undefined
     );
     render(<Chat initialChatId={null} />);
-    await screen.findByText("Connect your first model");
+    await screen.findByText("Connect a model");
     expect(
         screen
             .getByRole("link", { name: "Add configuration" })

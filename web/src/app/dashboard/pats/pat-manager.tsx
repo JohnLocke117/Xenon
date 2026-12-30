@@ -1,5 +1,6 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -7,6 +8,7 @@ import {
     TextField,
     Select,
     Dialog,
+    IconButton,
     Status,
 } from "@johnlocke117/compass-ui";
 
@@ -104,7 +106,7 @@ export function PATManager({
         <>
             <form
                 onSubmit={create}
-                className="flex flex-col items-start gap-3 md:flex-row md:items-end"
+                className="grid grid-cols-1 items-end gap-x-9 gap-y-8 border-b pb-14 sm:grid-cols-2"
             >
                 <div className="w-full min-w-0 flex-1">
                     <TextField
@@ -126,7 +128,7 @@ export function PATManager({
                 <Button
                     ref={submitter}
                     type="submit"
-                    className="shrink-0"
+                    className="justify-self-start"
                     disabled={busy || updating || !!token}
                 >
                     Create token
@@ -146,7 +148,17 @@ export function PATManager({
                         description="Keep it somewhere safe. You won’t see it again."
                         initialFocusRef={tokenField}
                     >
+                        <div className="absolute top-7 end-7">
+                            <Dialog.Close>
+                                <IconButton
+                                    aria-label="Close token reveal"
+                                    appearance="quiet"
+                                    icon={<X />}
+                                />
+                            </Dialog.Close>
+                        </div>
                         <TextField
+                            code
                             ref={tokenField}
                             label="New personal access token"
                             readOnly
@@ -154,7 +166,7 @@ export function PATManager({
                             onFocus={(event) => event.currentTarget.select()}
                         />
                         {message && <p role="status">{message}</p>}
-                        <div className="mt-auto flex flex-wrap justify-end gap-3">
+                        <div className="mt-auto flex flex-wrap justify-end gap-3 border-t pt-5">
                             <Button
                                 appearance="secondary"
                                 onClick={() => void copy()}
@@ -176,7 +188,7 @@ export function PATManager({
                     {message}
                 </p>
             )}
-            <h2 className="mt-14 font-editorial text-[28px]">Your tokens</h2>
+            <h2 className="mt-10 font-editorial text-[28px]">Your tokens</h2>
             {tokens.length === 0 ? (
                 <p className="mt-5 text-sm text-muted-foreground">
                     You haven’t created any tokens yet.
@@ -184,37 +196,19 @@ export function PATManager({
             ) : (
                 <ul
                     aria-label="Personal access tokens"
-                    className="mt-5 divide-y divide-border border-y"
+                    className="mt-5 divide-y divide-border border-b"
                 >
                     {tokens.map((entry) => (
                         <li
                             key={entry.token_id}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+                            className="grid grid-cols-[1fr_auto] items-center gap-3 py-6 text-sm sm:grid-cols-[1.2fr_1fr_auto]"
                         >
                             <div className="min-w-0 space-y-1">
                                 <p className="font-medium wrap-anywhere">
                                     {entry.name}
                                 </p>
                                 <p className="text-muted-foreground">
-                                    <Status
-                                        tone={
-                                            entry.revoked_at
-                                                ? "neutral"
-                                                : Date.parse(
-                                                        entry.expires_at
-                                                    ) <= now
-                                                  ? "warning"
-                                                  : "success"
-                                        }
-                                    >
-                                        {entry.revoked_at
-                                            ? "Revoked"
-                                            : Date.parse(entry.expires_at) <=
-                                                now
-                                              ? "Expired"
-                                              : "Active"}
-                                    </Status>
-                                    {" · Expires "}
+                                    {"Expires "}
                                     <time
                                         className="whitespace-nowrap"
                                         dateTime={entry.expires_at}
@@ -224,11 +218,30 @@ export function PATManager({
                                     {" UTC"}
                                 </p>
                             </div>
+                            <div>
+                                <Status
+                                    tone={
+                                        entry.revoked_at
+                                            ? "neutral"
+                                            : Date.parse(entry.expires_at) <=
+                                                now
+                                              ? "warning"
+                                              : "success"
+                                    }
+                                >
+                                    {entry.revoked_at
+                                        ? "Revoked"
+                                        : Date.parse(entry.expires_at) <= now
+                                          ? "Expired"
+                                          : "Active"}
+                                </Status>
+                            </div>
                             {!entry.revoked_at && (
                                 <Button
                                     type="button"
                                     appearance="secondary"
-                                    size="sm"
+                                    intent="destructive"
+                                    className="justify-self-start sm:justify-self-end"
                                     aria-label={`Revoke ${entry.name}`}
                                     disabled={busy || updating}
                                     onClick={() =>

@@ -1,3 +1,4 @@
+import { ExpiredNotice } from "./expired-notice";
 import { Alert } from "@johnlocke117/compass-ui";
 import { XenonIcon } from "@/components/xenon-icon";
 import { continueWithKeycloak } from "./actions";
@@ -32,21 +33,13 @@ export function AuthLanding({
                 </p>
                 {failed ? (
                     <Alert
-                        className="w-full text-start"
+                        className="w-full text-start mb-3"
                         tone="error"
                         role="alert"
                         heading="Sign-in failed"
-                    >
-                        Try again to continue.
-                    </Alert>
+                    />
                 ) : intent === "expired" ? (
-                    <Alert
-                        className="w-full text-start"
-                        role="status"
-                        heading="Session expired"
-                    >
-                        Your session ended. Log in again to continue.
-                    </Alert>
+                    <ExpiredNotice />
                 ) : null}
                 <form
                     id="keycloak-entry"

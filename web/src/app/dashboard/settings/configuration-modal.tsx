@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, type ReactNode, type RefObject } from "react";
-import { Dialog } from "@johnlocke117/compass-ui";
+import { Dialog, IconButton } from "@johnlocke117/compass-ui";
+import { X } from "lucide-react";
+
 export function Modal({
     title,
     opener,
     initialFocus,
     busy = false,
     className,
-    headerAction,
     onDismiss,
     children,
 }: {
@@ -17,7 +18,6 @@ export function Modal({
     initialFocus?: RefObject<HTMLElement | null>;
     busy?: boolean;
     className?: string;
-    headerAction?: ReactNode;
     onDismiss: () => void;
     children: ReactNode;
 }) {
@@ -43,7 +43,16 @@ export function Modal({
                 initialFocusRef={initialFocus}
                 className={["x-dialog", className].filter(Boolean).join(" ")}
             >
-                {headerAction}
+                <div className="absolute top-7 end-7">
+                    <Dialog.Close>
+                        <IconButton
+                            aria-label="Close configuration dialog"
+                            disabled={busy}
+                            appearance="quiet"
+                            icon={<X />}
+                        />
+                    </Dialog.Close>
+                </div>
                 {children}
             </Dialog.Content>
         </Dialog.Root>

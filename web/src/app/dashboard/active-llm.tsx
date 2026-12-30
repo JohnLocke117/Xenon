@@ -125,10 +125,10 @@ export function useModelPicker({
     ).map((c) => ({
         value: c.id,
         label: choices.some(
-            (other) => other.id !== c.id && other.model === c.model
+            (other) => other.id !== c.id && other.name === c.name
         )
-            ? `${c.model} · ${c.name}`
-            : c.model,
+            ? `${c.name} · ${c.model}`
+            : c.name,
     }));
     const picker = (
         <>

@@ -6,6 +6,7 @@ import {
     NumberInput,
     PasswordInput,
     Select,
+    Status,
     Combobox,
     Checkbox,
 } from "@johnlocke117/compass-ui";
@@ -47,7 +48,7 @@ function ModelDetails({
         model.attachments && "Attachments",
     ].filter(Boolean);
     return (
-        <div className="space-y-1 rounded-surface border p-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-control bg-muted p-4 text-sm text-muted-foreground">
             <p className="font-medium text-foreground">
                 {model.name}
                 {freshness === "stale" && " · Stale metadata"}
@@ -181,44 +182,34 @@ export function ConfigurationDialog({
         }
     }
 
+    const testConnection = (
+        <Button
+            type="button"
+            appearance="secondary"
+            disabled={pending !== null}
+            onClick={(event) => void check(event.currentTarget.form)}
+        >
+            Test connection
+        </Button>
+    );
     return (
         <Modal
             className="model-editor"
-            title={existing ? "Edit configuration" : "Create configuration"}
+            title={existing ? "Edit configuration" : "New configuration"}
             opener={opener}
             initialFocus={nameInput}
             busy={pending !== null}
-            headerAction={
-                existing && (
-                    <div className="flex items-center justify-end gap-3 text-sm text-muted-foreground">
-                        {active &&
-                            "Deactivate this configuration before deleting it."}
-                        <ConfigurationDeleteButton
-                            name={existing.name}
-                            active={active}
-                            disabled={pending !== null}
-                            onClick={(event) =>
-                                onAction({
-                                    kind: "delete",
-                                    configuration: existing,
-                                    opener: event.currentTarget,
-                                })
-                            }
-                        />
-                    </div>
-                )
-            }
             onDismiss={onDismiss}
         >
             <form className="flex flex-1 flex-col" onSubmit={submit}>
                 <div className="min-h-0 overflow-y-auto overscroll-contain">
                     <fieldset
                         disabled={pending !== null}
-                        className="grid min-w-0 gap-5 py-1"
+                        className="grid min-w-0 gap-7 py-1"
                     >
                         <div className="grid gap-4 sm:grid-cols-2">
                             <TextField
-                                label="Name"
+                                label="Configuration name"
                                 name="name"
                                 ref={nameInput}
                                 defaultValue={existing?.name}
@@ -254,21 +245,36 @@ export function ConfigurationDialog({
                         {provider === "openrouter" && (
                             <>
                                 {!existing && (
-                                    <PasswordInput
-                                        label="API key"
-                                        name="api_key"
-                                        autoComplete="off"
-                                        required
-                                        maxLength={512}
-                                        onChange={() => {
-                                            setError("");
-                                            setNotice("");
-                                        }}
-                                    />
+                                    <div className="grid items-end gap-4 sm:grid-cols-2">
+                                        <PasswordInput
+                                            label="API key"
+                                            name="api_key"
+                                            autoComplete="off"
+                                            required
+                                            maxLength={512}
+                                            onChange={() => {
+                                                setError("");
+                                                setNotice("");
+                                            }}
+                                        />
+                                        <div className="flex flex-wrap items-center gap-4">
+                                            {testConnection}
+                                            {notice && (
+                                                <Status tone="success">
+                                                    Verified
+                                                </Status>
+                                            )}
+                                        </div>
+                                    </div>
                                 )}
                                 {existing?.has_credential && (
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-sm">API key</span>
+                                        <span className="text-sm">
+                                            API key
+                                            <span className="block mt-3 text-muted-foreground">
+                                                Saved credential
+                                            </span>
+                                        </span>
                                         <Button
                                             type="button"
                                             size="sm"
@@ -294,40 +300,50 @@ export function ConfigurationDialog({
                                         )}
                                     </div>
                                 )}
-                                {catalog.models.length > 0 && (
-                                    <label className="flex items-center gap-2 text-sm">
-                                        <Checkbox
-                                            checked={manual}
+                                <div className="grid gap-5 items-center border-t pt-6 sm:grid-cols-2">
+                                    {manualEntry ? (
+                                        <TextField
+                                            label="Model ID"
+                                            value={modelId}
                                             onChange={(event) =>
-                                                setManual(event.target.checked)
+                                                setModelId(event.target.value)
                                             }
+                                            required
+                                            maxLength={255}
                                         />
-                                        Enter a model ID manually
-                                    </label>
-                                )}
-                                {manualEntry ? (
-                                    <TextField
-                                        label="Model ID"
-                                        value={modelId}
-                                        onChange={(event) =>
-                                            setModelId(event.target.value)
-                                        }
-                                        required
-                                        maxLength={255}
-                                    />
-                                ) : (
-                                    <Combobox
-                                        label="Model"
-                                        placeholder="Search models"
-                                        value={modelId}
-                                        options={catalog.models.map((m) => ({
-                                            value: m.id,
-                                            label: m.name + " (" + m.id + ")",
-                                        }))}
-                                        onValueChange={setModelId}
-                                        required
-                                    />
-                                )}
+                                    ) : (
+                                        <Combobox
+                                            label="Model"
+                                            placeholder="Search models"
+                                            value={modelId}
+                                            options={catalog.models.map(
+                                                (m) => ({
+                                                    value: m.id,
+                                                    label:
+                                                        m.name +
+                                                        " (" +
+                                                        m.id +
+                                                        ")",
+                                                })
+                                            )}
+                                            onValueChange={setModelId}
+                                            required
+                                        />
+                                    )}
+                                    {catalog.models.length > 0 && (
+                                        <label className="flex items-center gap-2 text-sm">
+                                            <Checkbox
+                                                checked={manual}
+                                                onChange={(event) =>
+                                                    setManual(
+                                                        event.target.checked
+                                                    )
+                                                }
+                                            />
+                                            Enter a model ID manually
+                                        </label>
+                                    )}
+                                </div>
                                 {(modelId ||
                                     catalog.freshness === "unavailable") && (
                                     <ModelDetails
@@ -392,20 +408,29 @@ export function ConfigurationDialog({
                     </div>
                 )}
                 <footer className="mt-auto flex flex-wrap items-center gap-2 border-t pt-5">
-                    <Button
-                        type="button"
-                        appearance="secondary"
-                        disabled={pending !== null}
-                        onClick={(event) =>
-                            void check(event.currentTarget.form)
-                        }
-                    >
-                        Test connection
-                    </Button>
+                    {existing && (
+                        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                            {active &&
+                                "Deactivate this configuration before deleting it."}
+                            <ConfigurationDeleteButton
+                                name={existing.name}
+                                active={active}
+                                disabled={pending !== null}
+                                onClick={(event) =>
+                                    onAction({
+                                        kind: "delete",
+                                        configuration: existing,
+                                        opener: event.currentTarget,
+                                    })
+                                }
+                            />
+                        </div>
+                    )}
+                    {(existing || provider !== "openrouter") && testConnection}
                     <div className="ml-auto flex flex-wrap justify-end gap-2">
                         <Button
                             type="button"
-                            appearance="quiet"
+                            appearance="secondary"
                             disabled={pending !== null}
                             onClick={onDismiss}
                         >

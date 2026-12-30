@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, IconButton, PasswordInput } from "@johnlocke117/compass-ui";
-import { Trash2 } from "lucide-react";
+import { Box, Trash2 } from "lucide-react";
 import {
     useRef,
     useState,
@@ -98,14 +98,13 @@ export function ConfigurationActionDialog({
             opener={opener}
             initialFocus={initialFocus}
             busy={busy}
-
             onDismiss={onDismiss}
         >
             <form
                 onSubmit={submit}
                 className="flex flex-1 flex-col justify-between gap-5"
             >
-                <div className="space-y-4">
+                <div className="space-y-8">
                     {deleting ? (
                         <>
                             <p className="wrap-anywhere">
@@ -113,7 +112,11 @@ export function ConfigurationActionDialog({
                                     ? "Deactivate this configuration before deleting it."
                                     : `Permanently delete “${configuration.name}”?`}
                             </p>
-                            <p className="font-mono text-sm wrap-anywhere">
+                            <p className="font-mono text-sm wrap-anywhere text-muted-foreground">
+                                <strong className="mb-2 flex gap-3 font-sans text-foreground">
+                                    <Box aria-hidden size={18} />
+                                    {configuration.name}
+                                </strong>
                                 {configuration.model}
                             </p>
                         </>
@@ -149,7 +152,7 @@ export function ConfigurationActionDialog({
                         </p>
                     )}
                 </div>
-                <footer className="flex flex-wrap justify-end gap-2">
+                <footer className="flex flex-wrap justify-end gap-2 border-t pt-5">
                     <Button
                         ref={
                             deleting
@@ -159,7 +162,7 @@ export function ConfigurationActionDialog({
                                 : undefined
                         }
                         type="button"
-                        appearance="quiet"
+                        appearance="secondary"
                         disabled={busy}
                         onClick={onDismiss}
                     >
@@ -170,7 +173,7 @@ export function ConfigurationActionDialog({
                         intent={deleting ? "destructive" : "default"}
                         disabled={busy || (deleting && active)}
                     >
-                        {deleting ? "Delete configuration" : "Save key"}
+                        {deleting ? "Delete configuration" : "Replace key"}
                     </Button>
                 </footer>
             </form>

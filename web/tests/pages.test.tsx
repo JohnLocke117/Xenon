@@ -66,7 +66,7 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     const general = await Settings();
     const content = renderToStaticMarkup(general);
     expect(content).toContain("alice@example.invalid");
-    expect(content).toContain("Permanently delete my account");
+    expect(content).toContain("Delete my account");
     expect(content).not.toContain("Create token");
     expect(content).not.toContain("Add configuration");
 
@@ -114,7 +114,7 @@ test("the token page handles expired sessions and token service failures", async
         "Could not load personal access tokens"
     );
     const page = renderToStaticMarkup(await PersonalAccessTokensPage());
-    expect(page).toContain("Personal Access Tokens");
+    expect(page).toContain("Personal access tokens");
     expect(page).toContain("Create token");
     expect(() => PATPage()).toThrow("/dashboard/settings/pats");
 });

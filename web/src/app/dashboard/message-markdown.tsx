@@ -16,7 +16,14 @@ const markdownComponents: import("streamdown").StreamdownProps["components"] = {
             ""
         );
         return (
-            <CodeBlock label={language || "Code"} copyable>
+            <CodeBlock
+                label={
+                    language.toLowerCase() === "sql"
+                        ? "SQL"
+                        : language || "Code"
+                }
+                copyable
+            >
                 {code.children[0].value}
             </CodeBlock>
         );

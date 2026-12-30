@@ -3,7 +3,16 @@
 import { MessageMarkdown } from "./message-markdown";
 import Link from "next/link";
 import { settingsPaths } from "./settings/paths";
-import { ArrowUp, Square, Box } from "lucide-react";
+import {
+    ArrowUp,
+    Square,
+    Box,
+    LoaderCircle,
+    Info,
+    TriangleAlert,
+    ChevronLeft,
+    ChevronRight,
+} from "lucide-react";
 import {
     useCallback,
     useEffect,
@@ -627,6 +636,7 @@ export function Conversation({
     const composerDisabled =
         (chatId !== null && !chat) ||
         !!chat?.archived_at ||
+        (!!messageEdit && !retry) ||
         creating ||
         sending ||
         switching ||
@@ -656,9 +666,9 @@ export function Conversation({
             )}
         >
             {chat && (
-                <header className="flex min-h-16 shrink-0 items-center py-2 pe-4 ps-14 md:px-9">
+                <header className="flex min-h-16 sm:min-h-[68px] shrink-0 items-center py-2 pe-4 ps-14 md:px-9">
                     <h1
-                        className="min-w-0 truncate text-base font-semibold"
+                        className="min-w-0 truncate text-base font-medium"
                         title={chat.title}
                     >
                         {chat.title}
@@ -706,7 +716,7 @@ export function Conversation({
                         64;
                 }}
             >
-                <div className="mx-auto flex min-h-full w-full max-w-[784px] flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">
+                <div className="mx-auto flex min-h-full w-full max-w-[784px] flex-col gap-5 px-4 py-7 sm:px-8 sm:pt-[42px]">
                     {chatId && !chat && !history.items.length && (
                         <p
                             role={notice ? undefined : "status"}
@@ -742,71 +752,76 @@ export function Conversation({
                                     )}
                                 >
                                     {messageEdit?.id === message.id ? (
-                                        <form
-                                            className="w-full space-y-3 rounded-panel border bg-card p-4"
-                                            onSubmit={(event) => {
-                                                event.preventDefault();
-                                                const value =
-                                                    messageEdit.text.trim();
-                                                if (
-                                                    value &&
-                                                    !interactionBusy &&
-                                                    !retry
-                                                )
-                                                    startTurn({
-                                                        operation: "edit",
-                                                        target: message.id,
-                                                        text: value,
-                                                    });
-                                            }}
-                                        >
-                                            <TextArea
-                                                autoGrow
-                                                hideLabel
-                                                ref={messageEditor}
-                                                label="Edit message"
-                                                appearance="embedded"
-                                                maxLength={16_000}
-                                                value={messageEdit.text}
-                                                disabled={sending || !!retry}
-                                                onChange={(event) =>
-                                                    setMessageEdit({
-                                                        id: message.id,
-                                                        text: event.target
-                                                            .value,
-                                                    })
-                                                }
-                                            />
-                                            <p className="text-sm text-muted-foreground">
-                                                The original message and replies
-                                                will remain available.
-                                            </p>
-                                            <div className="flex flex-wrap justify-end gap-2">
-                                                <Button
-                                                    type="submit"
-                                                    size="sm"
+                                        <>
+                                            <form
+                                                className="message-editor w-full space-y-3 rounded-control border bg-card px-5 py-3 focus-within:border-ring"
+                                                onSubmit={(event) => {
+                                                    event.preventDefault();
+                                                    const value =
+                                                        messageEdit.text.trim();
+                                                    if (
+                                                        value &&
+                                                        !interactionBusy &&
+                                                        !retry
+                                                    )
+                                                        startTurn({
+                                                            operation: "edit",
+                                                            target: message.id,
+                                                            text: value,
+                                                        });
+                                                }}
+                                            >
+                                                <TextArea
+                                                    autoGrow
+                                                    hideLabel
+                                                    ref={messageEditor}
+                                                    label="Edit message"
+                                                    appearance="embedded"
+                                                    maxLength={16_000}
+                                                    value={messageEdit.text}
                                                     disabled={
-                                                        interactionBusy ||
-                                                        !!retry ||
-                                                        !ready ||
-                                                        !messageEdit.text.trim()
+                                                        sending || !!retry
                                                     }
-                                                >
-                                                    Save and generate
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    appearance="quiet"
-                                                    disabled={sending}
-                                                    onClick={() =>
-                                                        setMessageEdit(null)
+                                                    onChange={(event) =>
+                                                        setMessageEdit({
+                                                            id: message.id,
+                                                            text: event.target
+                                                                .value,
+                                                        })
                                                     }
-                                                >
-                                                    Cancel edit
-                                                </Button>
-                                            </div>
-                                        </form>
+                                                />
+                                                <div className="flex flex-wrap justify-end gap-2">
+                                                    <Button
+                                                        type="button"
+
+                                                        appearance="quiet"
+                                                        disabled={sending}
+                                                        onClick={() =>
+                                                            setMessageEdit(null)
+                                                        }
+                                                    >
+                                                        Cancel
+                                                    </Button>
+                                                    <Button
+                                                        type="submit"
+
+                                                        disabled={
+                                                            interactionBusy ||
+                                                            !!retry ||
+                                                            !ready ||
+                                                            !messageEdit.text.trim()
+                                                        }
+                                                    >
+                                                        Save and generate
+                                                    </Button>
+                                                </div>
+                                            </form>
+                                            <p className="flex items-center gap-2 mt-3 text-sm text-[var(--compass-color-status-info-text)]">
+                                                <Info size={16} aria-hidden />
+                                                Your original message and
+                                                replies will remain available.
+                                            </p>
+                                        </>
                                     ) : (
                                         <>
                                             {message.content.map(
@@ -826,7 +841,7 @@ export function Conversation({
                                                                 "whitespace-pre-wrap wrap-anywhere",
                                                                 message.role ===
                                                                     "user" &&
-                                                                    "rounded-panel bg-muted px-5 py-4"
+                                                                    "rounded-control bg-muted px-5 py-4"
                                                             )}
                                                         >
                                                             {part.text}
@@ -875,11 +890,11 @@ export function Conversation({
                                                     "Xenon recovered the last saved text. Some of the response may be missing."
                                                 ) : (
                                                     <>
-                                                        <p>
+                                                        <span>
                                                             {runNotice(
                                                                 activeRun
                                                             )}
-                                                        </p>
+                                                        </span>{" "}
                                                         {message.content
                                                             .length > 0
                                                             ? "The text above is still available to copy."
@@ -888,40 +903,55 @@ export function Conversation({
                                                 )}
                                             </Alert>
                                         )}
+                                    {message === lastMessage &&
+                                        activeRun?.status === "cancelled" &&
+                                        !notice &&
+                                        !retry && (
+                                            <p
+                                                role="status"
+                                                className="my-4 flex items-center gap-2 text-sm text-muted-foreground"
+                                            >
+                                                <Square size={14} aria-hidden />
+                                                {statusText}
+                                            </p>
+                                        )}
                                     <div className="flex flex-wrap items-center gap-3 mt-1">
                                         <span className="sr-only">
                                             {message.role === "user"
                                                 ? "You"
                                                 : "Assistant"}
                                         </span>
-                                        {messageEdit?.id !== message.id && (
-                                            <MessageActions
-                                                message={message}
-                                                readOnly={
-                                                    !chat ||
-                                                    !!chat.archived_at ||
-                                                    (recovery &&
-                                                        message === lastMessage)
-                                                }
-                                                busy={
-                                                    !ready ||
-                                                    interactionBusy ||
-                                                    !!retry
-                                                }
-                                                onEdit={(text) =>
-                                                    setMessageEdit({
-                                                        id: message.id,
-                                                        text,
-                                                    })
-                                                }
-                                                onRegenerate={() =>
-                                                    startTurn({
-                                                        operation: "regenerate",
-                                                        target: message.id,
-                                                    })
-                                                }
-                                            />
-                                        )}
+                                        {messageEdit?.id !== message.id &&
+                                            !isActive(message.run) && (
+                                                <MessageActions
+                                                    message={message}
+                                                    readOnly={
+                                                        !chat ||
+                                                        !!chat.archived_at ||
+                                                        (recovery &&
+                                                            message ===
+                                                                lastMessage)
+                                                    }
+                                                    busy={
+                                                        !ready ||
+                                                        interactionBusy ||
+                                                        !!retry
+                                                    }
+                                                    onEdit={(text) =>
+                                                        setMessageEdit({
+                                                            id: message.id,
+                                                            text,
+                                                        })
+                                                    }
+                                                    onRegenerate={() =>
+                                                        startTurn({
+                                                            operation:
+                                                                "regenerate",
+                                                            target: message.id,
+                                                        })
+                                                    }
+                                                />
+                                            )}
                                         {messageEdit?.id !== message.id &&
                                             message.versions && (
                                                 <div
@@ -952,14 +982,16 @@ export function Conversation({
                                                             )
                                                         }
                                                     >
-                                                        ‹
+                                                        <ChevronLeft
+                                                            size={16}
+                                                        />
                                                     </Button>
                                                     <span className="text-xs text-muted-foreground">
                                                         {
                                                             message.versions
                                                                 .number
                                                         }{" "}
-                                                        of{" "}
+                                                        /{" "}
                                                         {message.versions.total}
                                                     </span>
                                                     <Button
@@ -980,7 +1012,9 @@ export function Conversation({
                                                             )
                                                         }
                                                     >
-                                                        ›
+                                                        <ChevronRight
+                                                            size={16}
+                                                        />
                                                     </Button>
                                                 </div>
                                             )}
@@ -991,12 +1025,20 @@ export function Conversation({
                     )}
                     {!empty &&
                         !retry &&
-                        (!recovery || notice) &&
+                        ((!recovery && activeRun?.status !== "cancelled") ||
+                            notice) &&
                         statusText && (
                             <p
                                 role="status"
-                                className="text-sm text-muted-foreground"
+                                className="flex items-center gap-2 text-sm text-muted-foreground"
                             >
+                                {activeRunId && (
+                                    <LoaderCircle
+                                        aria-hidden
+                                        size={16}
+                                        className="motion-safe:animate-spin"
+                                    />
+                                )}
                                 {statusText}
                             </p>
                         )}
@@ -1004,7 +1046,8 @@ export function Conversation({
             </div>
             {chat?.archived_at ? (
                 <div className="mx-auto w-full max-w-[784px] px-4 sm:px-8">
-                    <p className="border-t py-10 text-sm text-muted-foreground">
+                    <p className="flex items-center gap-2 border-t pt-10 pb-20 text-sm text-[var(--compass-color-status-info-text)]">
+                        <Info size={16} aria-hidden className="shrink-0" />{" "}
                         Restore this conversation to send, edit or regenerate
                         messages.
                     </p>
@@ -1021,7 +1064,8 @@ export function Conversation({
                         <EmptyState
                             layout="onboarding"
                             icon={<Box />}
-                            heading="Connect your first model"
+                            className="mx-auto max-w-[600px] sm:-translate-y-10"
+                            heading="Connect a model"
                             action={
                                 <Link
                                     href={settingsPaths.models}
@@ -1031,8 +1075,10 @@ export function Conversation({
                                 </Link>
                             }
                         >
-                            Add an OpenRouter API key and choose a model to
-                            start chatting.
+                            <span className="mx-auto block max-w-80">
+                                Add an OpenRouter API key and choose a model to
+                                start chatting.
+                            </span>
                         </EmptyState>
                     ) : (
                         empty && (
@@ -1042,25 +1088,44 @@ export function Conversation({
                         )
                     )}
                     {retry && (
-                        <Alert
+                        <div
                             role={sending ? "status" : "alert"}
-                            tone={sending ? "info" : "warning"}
-                            className="mb-3"
-                            heading={
-                                sending
-                                    ? "Retrying your message…"
-                                    : "We couldn’t confirm whether your message was sent."
-                            }
+                            className="mb-6 space-y-1 text-sm"
                         >
-                            {sending
-                                ? "Checking whether Xenon already received it."
-                                : "You can safely retry without sending it twice."}
-                        </Alert>
+                            <p
+                                className={cn(
+                                    "flex items-center gap-2 font-medium",
+                                    !sending &&
+                                        "text-[var(--compass-color-status-warning-text)]"
+                                )}
+                            >
+                                {!sending && (
+                                    <TriangleAlert
+                                        aria-hidden
+                                        size={18}
+                                        className="shrink-0"
+                                    />
+                                )}
+                                {sending
+                                    ? "Retrying your message…"
+                                    : "We couldn’t confirm whether your message was sent."}
+                            </p>
+                            <p
+                                className={cn(
+                                    "text-muted-foreground",
+                                    !sending && "ps-6"
+                                )}
+                            >
+                                {sending
+                                    ? "Checking whether Xenon already received it."
+                                    : "You can safely retry without sending it twice."}
+                            </p>
+                        </div>
                     )}
                     {!(empty && setup === "connect") && (
                         <form
                             onSubmit={submit}
-                            className="relative rounded-panel border bg-card px-3 pt-2 pb-3 focus-within:border-ring"
+                            className="relative rounded-control border bg-card px-3 pt-2 pb-3 focus-within:border-ring [&_textarea]:px-2"
                         >
                             <TextArea
                                 label="Message Xenon"
@@ -1074,7 +1139,11 @@ export function Conversation({
                                     setDraft(event.target.value)
                                 }
                                 disabled={composerDisabled}
-                                placeholder="Ask Xenon"
+                                placeholder={
+                                    messageEdit
+                                        ? "Finish editing to send a new message."
+                                        : "Ask Xenon"
+                                }
                                 enterKeyHint="send"
                                 rows={1}
                                 onKeyDown={(event) => {
@@ -1093,7 +1162,9 @@ export function Conversation({
                             <div
                                 className={cn(
                                     "flex flex-wrap items-center justify-end gap-2",
-                                    retry ? "mt-[22px]" : "mt-3.5 sm:mt-2.5"
+                                    retry
+                                        ? "mt-[22px] sm:justify-between"
+                                        : "mt-3.5 sm:mt-2.5"
                                 )}
                             >
                                 {picker}
@@ -1101,7 +1172,7 @@ export function Conversation({
                                     <IconButton
                                         type="button"
                                         aria-label="Stop"
-                                        icon={<Square />}
+                                        icon={<Square fill="currentColor" />}
                                         appearance="primary"
                                         disabled={
                                             activeRun?.cancellation_requested
@@ -1112,8 +1183,7 @@ export function Conversation({
                                     <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
                                         <Button
                                             type="button"
-                                            size="sm"
-                                            appearance="quiet"
+                                            appearance="secondary"
                                             disabled={sending}
                                             onClick={() => {
                                                 setRetry(null);
@@ -1124,7 +1194,11 @@ export function Conversation({
                                         </Button>
                                         <Button
                                             type="button"
-                                            size="sm"
+                                            leadingIcon={
+                                                sending ? (
+                                                    <LoaderCircle className="motion-safe:animate-spin" />
+                                                ) : undefined
+                                            }
                                             disabled={!ready || sending}
                                             onClick={() => void send(retry)}
                                         >

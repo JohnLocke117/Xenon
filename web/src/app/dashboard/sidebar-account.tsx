@@ -1,6 +1,6 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { DoorOpen, LogOut, Settings, ChevronsUpDown } from "lucide-react";
+import { DoorOpen, LogOut, Settings, ChevronDown } from "lucide-react";
 import { DropdownMenu } from "@johnlocke117/compass-ui";
 import { settingsPaths } from "./settings/paths";
 
@@ -29,12 +29,12 @@ export function SidebarAccount({
                 trigger={
                     <button
                         type="button"
-                        className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-sm hover:bg-accent"
+                        className="flex h-10 min-w-0 flex-1 items-center gap-4 rounded-control px-1.5 text-sm hover:bg-accent"
                         aria-label={`User profile: ${name}`}
                     >
                         <span
                             aria-hidden
-                            className="grid size-8 shrink-0 place-items-center rounded-full bg-card"
+                            className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--compass-color-action-disabled-bg)] text-xs"
                             data-initials={name
                                 .split(/ +/)
                                 .slice(0, 2)
@@ -45,7 +45,7 @@ export function SidebarAccount({
                         {expanded && (
                             <>
                                 <span className="me-auto truncate">{name}</span>
-                                <ChevronsUpDown size={16} />
+                                <ChevronDown size={16} />
                             </>
                         )}
                     </button>
@@ -77,7 +77,7 @@ export function SidebarAccount({
             />
             {!expanded && !exitSettings && (
                 <Link
-                    href={exitSettings ? "/dashboard" : settingsPaths.general}
+                    href={settingsPaths.general}
                     aria-label={shortcutLabel}
                     title={shortcutLabel}
                     className="grid size-10 place-items-center hover:bg-accent"

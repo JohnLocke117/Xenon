@@ -76,9 +76,11 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
     const add = screen.getByRole("button", { name: "Add configuration" });
     expect(screen.getByText("Connect your first model")).toBeDefined();
     fireEvent.click(add);
-    const dialog = screen.getByRole("dialog", { name: "Create configuration" });
-    expect(document.activeElement).toBe(within(dialog).getByLabelText("Name"));
-    fireEvent.change(screen.getByLabelText("Name"), {
+    const dialog = screen.getByRole("dialog", { name: "New configuration" });
+    expect(document.activeElement).toBe(
+        within(dialog).getByLabelText("Configuration name")
+    );
+    fireEvent.change(screen.getByLabelText("Configuration name"), {
         target: { value: "My model" },
     });
     fireEvent.change(screen.getByLabelText("API key"), {
@@ -179,7 +181,8 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
 
     fireEvent.click(add);
     const dialog = screen.getByRole("dialog");
-    const name = within(dialog).getByLabelText<HTMLInputElement>("Name");
+    const name =
+        within(dialog).getByLabelText<HTMLInputElement>("Configuration name");
     const create = within(dialog).getByRole<HTMLButtonElement>("button", {
         name: "Create",
     });
@@ -259,7 +262,7 @@ test("edits with the saved version and closes when the post-save refresh fails",
     fireEvent.click(edit);
     const dialog = screen.getByRole("dialog", { name: "Edit configuration" });
     expect(within(dialog).queryByLabelText("API key")).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText("Name"), {
+    fireEvent.change(within(dialog).getByLabelText("Configuration name"), {
         target: { value: "Edited" },
     });
     fireEvent.click(
@@ -328,7 +331,7 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     const editor = within(
         screen.getByRole("dialog", { name: "Edit configuration" })
     );
-    const name = editor.getByLabelText<HTMLInputElement>("Name");
+    const name = editor.getByLabelText<HTMLInputElement>("Configuration name");
     fireEvent.change(name, { target: { value: "Unsaved name" } });
     const editorTrash = editor.getByRole("button", { name: "Delete Work" });
     fireEvent.click(editorTrash);
@@ -343,7 +346,7 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     fireEvent.change(replacement.getByLabelText("New API key"), {
         target: { value: "replacement-fixture" },
     });
-    fireEvent.click(replacement.getByRole("button", { name: "Save key" }));
+    fireEvent.click(replacement.getByRole("button", { name: "Replace key" }));
     await editor.findByText("API key replaced.");
     expect(name.value).toBe("Unsaved name");
 

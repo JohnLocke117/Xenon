@@ -43,10 +43,25 @@
     content: attr(data-initials);
 }
 [role="dialog"].workspace-drawer {
-    width: 318px;
-    background: var(--compass-color-bg-sidebar);
+    width: min(318px, 100vw);
+    padding: 0;
+    gap: 0;
+}
+.workspace-drawer > header {
+    position: absolute;
+    inset-inline-end: 12px;
+    top: 14px;
+    z-index: 1;
+}
+.workspace-drawer > header h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 .workspace-drawer > div {
+    background: var(--compass-color-bg-sidebar);
     min-height: 0;
     flex: 1;
 }
@@ -92,7 +107,8 @@
 button.search-result {
     width: 100%;
     height: auto;
-    min-height: 52px;
+    min-height: 58px;
+    padding: 16px 8px 16px 0;
     text-align: start;
     justify-content: start;
 }
@@ -103,6 +119,13 @@ button.search-result > span {
     width: 100%;
     min-width: 0;
     text-align: start;
+}
+.search-tabs [role="tab"] {
+    min-width: min(112px, 45%);
+    justify-content: center;
+}
+.search-tabs [role="tablist"] {
+    border-bottom: 1px solid var(--compass-color-border-subtle);
 }
 .search-tabs [role="tabpanel"] > div:only-child {
     margin-block: auto;
@@ -119,10 +142,11 @@ button.search-result > span {
 article.model-card {
     position: relative;
     min-height: 192px;
-    padding: 20px 28px;
+    padding: 20px 28px 19px;
     gap: 9px;
 }
 .model-card > span:first-child {
+    padding-inline-start: 36px;
     justify-content: start;
     padding-inline-end: 44px;
 }
@@ -141,10 +165,13 @@ article.model-card {
     outline: 2px solid var(--compass-color-border-focus);
     outline-offset: 2px;
 }
-.xenon #chat-composer:focus-visible {
+.xenon
+    :is(.message-editor, .conversation-composer)
+    [data-plain]:has(textarea:focus),
+.xenon :is(.message-editor, .conversation-composer) textarea:focus-visible {
     outline: none;
 }
-.xenon form:has(#chat-composer:focus-visible) {
+.xenon :is(.message-editor, .conversation-composer form):has(textarea:focus) {
     outline: 2px solid var(--compass-color-border-focus);
 }
 @media (forced-colors: active) {
@@ -156,5 +183,21 @@ article.model-card {
     .conversation-composer {
         max-height: 52dvh;
         overflow-y: auto;
+    }
+}
+
+.transcript-prose pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.x-dialog > header h2 {
+    font-weight: 500;
+}
+.x-dialog > div > p {
+    color: var(--compass-color-text-secondary);
+}
+@media (min-width: 640px) {
+    .model-editor fieldset > div.grid {
+        column-gap: 64px;
     }
 }
