@@ -673,6 +673,26 @@ export function Conversation({
                     </div>
                 </header>
             )}
+            {chat?.archived_at && (
+                <div className="mx-auto flex w-full max-w-[784px] items-center justify-between gap-3 px-4 py-3 sm:px-8">
+                    <div>
+                        <strong>Archived</strong>
+                        <p className="text-sm text-muted-foreground">
+                            Restore this conversation to send, edit or
+                            regenerate messages.
+                        </p>
+                    </div>
+                    <Button
+                        appearance="secondary"
+                        disabled={interactionBusy}
+                        onClick={(event) =>
+                            onAction(chat, "archive", event.currentTarget)
+                        }
+                    >
+                        Restore
+                    </Button>
+                </div>
+            )}
             <div
                 ref={transcript}
                 hidden={empty}

@@ -1,5 +1,6 @@
 "use client";
 
+import { MessageMarkdown } from "./message-markdown";
 import { MessageSquare, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -82,7 +83,7 @@ export function ChatSearch({
 
     useLayoutEffect(() => {
         if (resultsScroller.current) resultsScroller.current.scrollTop = 0;
-    }, [resultScope]);
+    }, [resultScope, listNotice]);
 
     useEffect(() => {
         return () => {
@@ -252,7 +253,25 @@ export function ChatSearch({
         });
     }
 
-    const resultPanel = (
+    const failedQuery = !!listNotice && !viewMatchesFilter;
+    const resultPanel = failedQuery ? (
+        <EmptyState
+            role="alert"
+            icon={<Search />}
+            layout="centered"
+            heading="Couldn’t load results"
+            action={
+                <Button
+                    appearance="secondary"
+                    onClick={() => search(term, archived)}
+                >
+                    Retry
+                </Button>
+            }
+        >
+            Your search is still here. Try loading the results again.
+        </EmptyState>
+    ) : (
         <div
             ref={resultsScroller}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
@@ -286,7 +305,7 @@ export function ChatSearch({
                                     appearance="quiet"
                                     disabled={busy}
                                     onClick={() => open(hit)}
-                                    className="h-11 w-full justify-start gap-3 bg-card px-3 text-left focus-visible:outline-offset-[-2px] disabled:opacity-100"
+                                    className="search-result"
                                 >
                                     <MessageSquare
                                         size={16}
@@ -321,14 +340,30 @@ export function ChatSearch({
                         <EmptyState
                             icon={<Search />}
                             layout="centered"
+                            action={
+                                results?.term ? (
+                                    <Button
+                                        appearance="secondary"
+                                        onClick={() => {
+                                            changeQuery("");
+                                            searchInput.current?.focus();
+                                        }}
+                                    >
+                                        Clear query
+                                    </Button>
+                                ) : undefined
+                            }
                             heading={
                                 results?.term
-                                    ? "No conversations matched."
+                                    ? "No conversations found"
                                     : results?.archived
                                       ? "No archived conversations yet."
                                       : "No saved conversations yet."
                             }
-                        />
+                        >
+                            {results?.term &&
+                                "Try a different search or check your archived conversations."}
+                        </EmptyState>
                     )
                 )}
                 {loadingResults && (
@@ -367,16 +402,6 @@ export function ChatSearch({
                               : "More conversations"}
                     </Button>
                 )}
-                {listNotice && !viewMatchesFilter && (
-                    <Button
-                        type="button"
-                        size="sm"
-                        appearance="quiet"
-                        onClick={() => search(term, archived)}
-                    >
-                        Retry loading conversations
-                    </Button>
-                )}
                 {listNotice && !nextCursor && viewMatchesFilter && !results && (
                     <Button
                         type="button"
@@ -398,11 +423,18 @@ export function ChatSearch({
             }}
         >
             <Dialog.Content
-                heading="Search conversations"
+                heading={
+                    preview ? "Conversation preview" : "Search conversations"
+                }
+                className={
+                    preview
+                        ? "x-dialog search-dialog preview-dialog"
+                        : "x-dialog search-dialog"
+                }
                 dismissLabel="Close search"
                 initialFocusRef={searchInput}
             >
-                <div className="flex h-[min(28rem,60dvh)] min-w-0 flex-col gap-3">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
                     <div
                         hidden={!!preview}
                         className="flex min-h-0 flex-1 flex-col gap-3 [&[hidden]]:hidden"
@@ -434,12 +466,12 @@ export function ChatSearch({
                             items={[
                                 {
                                     value: "recent",
-                                    label: "Recent",
+                                    label: "Active",
                                     panel: resultPanel,
                                 },
                                 {
                                     value: "archive",
-                                    label: "Archived Chats",
+                                    label: "Archived",
                                     panel: resultPanel,
                                 },
                             ]}
@@ -447,7 +479,7 @@ export function ChatSearch({
                     </div>
                     {preview && (
                         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--compass-color-bg-raised)] py-2">
                                 <Button
                                     appearance="quiet"
                                     size="sm"
@@ -527,14 +559,20 @@ export function ChatSearch({
                                                     : ""}
                                             </p>
                                             {message.content.map(
-                                                (part, index) => (
-                                                    <p
-                                                        key={index}
-                                                        className="whitespace-pre-wrap text-sm wrap-anywhere"
-                                                    >
-                                                        {part.text}
-                                                    </p>
-                                                )
+                                                (part, index) =>
+                                                    part.type === "markdown" ? (
+                                                        <MessageMarkdown
+                                                            key={index}
+                                                            text={part.text}
+                                                        />
+                                                    ) : (
+                                                        <p
+                                                            key={index}
+                                                            className="whitespace-pre-wrap text-sm wrap-anywhere"
+                                                        >
+                                                            {part.text}
+                                                        </p>
+                                                    )
                                             )}
                                         </li>
                                     );

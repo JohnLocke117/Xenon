@@ -100,6 +100,7 @@ export function ChatActionDialog({
             }}
         >
             <Dialog.Content
+                className="x-dialog chat-confirmation"
                 confirmation
                 heading={
                     renaming ? "Rename conversation" : "Delete conversation?"
@@ -107,7 +108,7 @@ export function ChatActionDialog({
                 initialFocusRef={renaming ? titleInput : cancelButton}
             >
                 <form
-                    className="space-y-4 p-4 sm:p-5"
+                    className="flex flex-1 flex-col justify-between gap-6"
                     onSubmit={(event) => {
                         event.preventDefault();
                         if (!busy && (!renaming || title.trim()))
@@ -125,7 +126,8 @@ export function ChatActionDialog({
                         />
                     ) : (
                         <p className="text-sm text-muted-foreground">
-                            Permanently delete “{chat.title}”?
+                            “{chat.title}” and all its branches will be
+                            permanently deleted.
                         </p>
                     )}
                     {error && (

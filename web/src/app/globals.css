@@ -69,3 +69,51 @@
     margin-block: 1.5rem;
     min-height: 104px;
 }
+
+[role="dialog"].x-dialog {
+    width: min(var(--dialog-width, 544px), 100% - 32px);
+    min-height: min(var(--dialog-height, 348px), 100dvh - 32px);
+    padding: clamp(16px, 4vw, 32px);
+}
+.x-dialog > div {
+    flex: 1;
+    min-width: 0;
+}
+.chat-confirmation {
+    --dialog-width: 480px;
+    --dialog-height: 292px;
+}
+.search-dialog {
+    --dialog-width: 720px;
+    --dialog-height: 696px;
+    height: min(696px, 100dvh - 32px);
+}
+.preview-dialog {
+    --dialog-width: 792px;
+}
+button.search-result {
+    width: 100%;
+    height: auto;
+    min-height: 52px;
+    text-align: start;
+    justify-content: start;
+}
+button.search-result > span {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    text-align: start;
+}
+.search-tabs [role="tabpanel"] > div:only-child {
+    margin-block: auto;
+}
+@media (max-height: 480px) {
+    .search-dialog .search-tabs {
+        flex: none;
+    }
+    .search-dialog > div {
+        min-height: 300px;
+    }
+}

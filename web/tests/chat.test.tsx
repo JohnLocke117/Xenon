@@ -544,7 +544,7 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     fireEvent.change(search.getByRole("searchbox"), {
         target: { value: "Project notes" },
     });
-    fireEvent.mouseDown(search.getByRole("tab", { name: "Archived Chats" }));
+    fireEvent.mouseDown(search.getByRole("tab", { name: "Archived" }));
     fireEvent.click(
         within(
             await search.findByRole("list", { name: "Search results" })
@@ -1251,7 +1251,7 @@ test("shows recent chats immediately and retains them while Archive loads", asyn
     ).toHaveLength(1);
 
     const archive = search.getByRole("tab", {
-        name: "Archived Chats",
+        name: "Archived",
     });
     fireEvent.mouseDown(archive);
     expect(
@@ -1271,7 +1271,7 @@ test("shows recent chats immediately and retains them while Archive loads", asyn
         overlay
     );
 
-    fireEvent.mouseDown(search.getByRole("tab", { name: "Recent" }));
+    fireEvent.mouseDown(search.getByRole("tab", { name: "Active" }));
     expect(search.queryByRole("button", { name: /Older project/ })).toBeNull();
     expect(search.getByRole("button", { name: saved.title })).toBeTruthy();
 });
@@ -1343,8 +1343,8 @@ test("searches only archived chats when requested and opens a title hit", async 
     fireEvent.change(screen.getByRole("searchbox"), {
         target: { value: "Rome" },
     });
-    await screen.findByText("No conversations matched.");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Archived Chats" }));
+    await screen.findByText("No conversations found");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Archived" }));
     fireEvent.click(
         await screen.findByRole("button", { name: "More results" })
     );
@@ -1409,4 +1409,31 @@ test("blocks submission without an active model and preserves the draft limit", 
     expect(
         screen.getByLabelText<HTMLTextAreaElement>("Message Xenon").maxLength
     ).toBe(16000);
+});
+
+test("failed searches replace stale rows and retry the same query", async () => {
+    let tries = 0;
+    installFetch((path) => {
+        if (!path.includes("/search?")) return;
+        expect(new URL(path, "http://localhost").searchParams.get("q")).toBe(
+            "missing"
+        );
+        return ++tries === 1
+            ? Response.json({ detail: "Unavailable" }, { status: 503 })
+            : Response.json({ items: [], next_cursor: null });
+    });
+    render(<Chat initialChatId={null} />);
+    await screen.findByRole("button", { name: saved.title });
+    fireEvent.click(
+        screen.getByRole("button", { name: "Search conversations" })
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByRole("searchbox"), {
+        target: { value: "missing" },
+    });
+    await dialog.findByText("Couldn’t load results");
+    expect(dialog.queryByText(saved.title)).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
+    await dialog.findByText("No conversations found");
+    expect(tries).toBe(2);
 });
