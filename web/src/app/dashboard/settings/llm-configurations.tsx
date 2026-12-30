@@ -1,9 +1,9 @@
 "use client";
 
+import { Button, EmptyState, Card } from "@johnlocke117/compass-ui";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+
 import { cn } from "@/lib/utils";
 import {
     llm,
@@ -184,24 +184,19 @@ export function LLMConfigurations() {
                 </p>
             )}
             {configs?.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                    No saved configurations.
-                </p>
+                <EmptyState
+                    layout="onboarding"
+                    heading="No saved configurations."
+                />
             )}
-            <ul
-                role="list"
-                className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4"
-            >
+            <ul role="list" className="grid gap-6">
                 <li className="min-w-0">
                     <Button
                         ref={addCard}
                         type="button"
-                        variant="outline"
+                        appearance="secondary"
                         aria-haspopup="dialog"
-                        className={cn(
-                            "h-full min-h-52 w-full flex-col gap-3 rounded-surface border-dashed border-input/70 px-4 py-5 text-center hover:border-ring",
-                            cardMotion
-                        )}
+                        className="ms-auto"
                         disabled={busy || !providers.length}
                         onClick={(event) =>
                             setEditor({
@@ -218,9 +213,16 @@ export function LLMConfigurations() {
                     const selected = active?.configuration?.id === item.id;
                     return (
                         <li key={item.id} className="min-w-0">
+                            <h2 className="sr-only">{item.name}</h2>
                             <Card
+                                heading={item.name}
+                                status={
+                                    selected
+                                        ? { tone: "success", label: "Active" }
+                                        : undefined
+                                }
                                 className={cn(
-                                    "relative flex h-full min-h-52 flex-col gap-4 p-4 sm:p-5",
+                                    "relative flex flex-col gap-4 pe-14",
                                     cardMotion
                                 )}
                             >
@@ -239,15 +241,8 @@ export function LLMConfigurations() {
                                 />
                                 <div className="space-y-2">
                                     <div className="flex items-start justify-between gap-2">
-                                        <h2 className="min-w-0 pt-1 font-semibold wrap-anywhere">
-                                            {item.name}
-                                        </h2>
-                                        <div className="-mt-2 -mr-2 flex shrink-0 items-center gap-1">
-                                            {selected && (
-                                                <span className="rounded-full bg-success-surface px-2 py-0.5 text-xs font-medium text-success">
-                                                    Active
-                                                </span>
-                                            )}
+                                        <div className="absolute top-4 end-4">
+                                            {" "}
                                             <ConfigurationDeleteButton
                                                 name={item.name}
                                                 active={selected}
@@ -298,7 +293,7 @@ export function LLMConfigurations() {
                                     <Button
                                         type="button"
                                         size="sm"
-                                        variant="outline"
+                                        appearance="secondary"
                                         className="relative z-20 w-full disabled:pointer-events-auto"
                                         disabled={
                                             busy || blocked || active === null

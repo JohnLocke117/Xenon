@@ -23,16 +23,6 @@ vi.mock("streamdown", () => ({
     Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-// jsdom exposes the dialog element without implementing modal methods.
-Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
-        this.open = true;
-    },
-    close(this: HTMLDialogElement) {
-        this.open = false;
-    },
-});
-
 afterEach(() => {
     cleanup();
     window.history.replaceState(null, "", "/");

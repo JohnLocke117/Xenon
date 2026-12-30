@@ -13,16 +13,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { LLMConfigurations } from "@/app/dashboard/settings/llm-configurations";
 import type { ActiveConfiguration, LLMConfiguration } from "@/lib/llm-client";
 
-// jsdom exposes the dialog element without implementing modal methods.
-Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
-        this.open = true;
-    },
-    close(this: HTMLDialogElement) {
-        this.open = false;
-    },
-});
-
 afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -102,7 +92,7 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const activate = await screen.findByRole("button", { name: "Activate" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(add);
+    await waitFor(() => expect(document.activeElement).toBe(add));
     expect(active.configuration).toBeNull();
     fireEvent.click(activate);
     await screen.findByText("Active");
@@ -188,7 +178,7 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     fireEvent.click(add);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(add);
+    await waitFor(() => expect(document.activeElement).toBe(add));
 
     fireEvent.click(add);
     const dialog = screen.getByRole("dialog");
@@ -207,7 +197,7 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     expect(within(dialog).getByRole("status").textContent).toBe(
         "Saving configuration…"
     );
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(dialog.isConnected).toBe(true);
 
     await act(async () =>
@@ -216,9 +206,9 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     expect(within(dialog).getByRole("alert").textContent).toBe("Save failed.");
     expect(name.value).toBe("Retry me");
     expect(create.disabled).toBe(false);
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(add);
+    await waitFor(() => expect(document.activeElement).toBe(add));
 });
 
 test("edits with the saved version and closes when the post-save refresh fails", async () => {
@@ -280,7 +270,7 @@ test("edits with the saved version and closes when the post-save refresh fails",
     );
     await screen.findByRole("heading", { name: "Edited" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(edit);
+    await waitFor(() => expect(document.activeElement).toBe(edit));
     expect(screen.getByRole("alert").textContent).toMatch(
         /saved.*could not refresh/
     );
@@ -332,7 +322,7 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
         screen.queryByRole("dialog", { name: "Edit configuration" })
     ).toBeNull();
     fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
-    expect(document.activeElement).toBe(trash);
+    await waitFor(() => expect(document.activeElement).toBe(trash));
     expect(deleted).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Work" }));
@@ -344,7 +334,7 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     const editorTrash = editor.getByRole("button", { name: "Delete Work" });
     fireEvent.click(editorTrash);
     fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
-    expect(document.activeElement).toBe(editorTrash);
+    await waitFor(() => expect(document.activeElement).toBe(editorTrash));
     expect(name.value).toBe("Unsaved name");
 
     fireEvent.click(editor.getByRole("button", { name: "Replace key" }));

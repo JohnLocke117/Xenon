@@ -2,8 +2,7 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, TextField, Select } from "@johnlocke117/compass-ui";
 
 export type PATMetadata = {
     token_id: string;
@@ -94,23 +93,25 @@ export function PATManager({
                 onSubmit={create}
                 className="flex flex-col items-start gap-3 md:flex-row md:items-end"
             >
-                <label className="w-full min-w-0 space-y-2 text-sm font-medium md:flex-1">
-                    <span>Token name</span>{" "}
-                    <Input name="name" required maxLength={255} />
-                </label>{" "}
-                <label className="w-full space-y-2 text-sm font-medium md:w-32 md:shrink-0">
-                    <span>Expiration</span>{" "}
-                    <select
-                        name="days"
-                        defaultValue="30"
-                        className="h-10 w-full rounded-control border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                        <option value="7">7 days</option>
-                        <option value="30">30 days</option>
-                        <option value="90">90 days</option>
-                    </select>
-                </label>{" "}
+                <div className="w-full min-w-0 flex-1">
+                    <TextField
+                        label="Token name"
+                        name="name"
+                        required
+                        maxLength={255}
+                    />
+                </div>
+                <Select
+                    name="days"
+                    label="Expiration"
+                    defaultValue="30"
+                    options={["7", "30", "90"].map((value) => ({
+                        value,
+                        label: value + " days",
+                    }))}
+                />
                 <Button
+                    type="submit"
                     className="shrink-0"
                     disabled={busy || updating || !!token}
                 >
@@ -123,22 +124,22 @@ export function PATManager({
                     className="mt-5 space-y-3 rounded-surface border p-4 text-sm"
                 >
                     <p>Copy your token now. You can view it only once.</p>
-                    <Input
-                        aria-label="New personal access token"
+                    <TextField
+                        label="New personal access token"
                         readOnly
                         value={token}
                         onFocus={(event) => event.currentTarget.select()}
                     />
                     <Button
                         type="button"
-                        variant="outline"
+                        appearance="secondary"
                         onClick={() => void copy()}
                     >
                         Copy token
                     </Button>
                     <Button
                         type="button"
-                        variant="ghost"
+                        appearance="quiet"
                         onClick={() => {
                             setToken("");
                             setMessage("");
@@ -149,7 +150,7 @@ export function PATManager({
                 </section>
             )}
             {error && (
-                <p role="alert" className="mt-3 text-sm text-red-300">
+                <p role="alert" className="mt-3 text-sm text-destructive">
                     {error}
                 </p>
             )}
@@ -198,7 +199,7 @@ export function PATManager({
                             {!entry.revoked_at && (
                                 <Button
                                     type="button"
-                                    variant="outline"
+                                    appearance="secondary"
                                     size="sm"
                                     aria-label={`Revoke ${entry.name}`}
                                     disabled={busy || updating}

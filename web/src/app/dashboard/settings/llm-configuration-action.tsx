@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, IconButton, PasswordInput } from "@johnlocke117/compass-ui";
 import { Trash2 } from "lucide-react";
 import {
     useRef,
@@ -7,8 +8,7 @@ import {
     type FormEvent,
     type MouseEventHandler,
 } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+
 import { Modal } from "@/components/ui/modal";
 import { llm, type LLMConfiguration } from "@/lib/llm-client";
 import { cn } from "@/lib/utils";
@@ -34,10 +34,11 @@ export function ConfigurationDeleteButton({
 }) {
     const label = `Delete ${name}`;
     return (
-        <Button
+        <IconButton
+            icon={<Trash2 />}
             type="button"
-            variant="ghost"
-            size="icon"
+            appearance="quiet"
+
             aria-label={label}
             aria-haspopup="dialog"
             title={
@@ -51,9 +52,7 @@ export function ConfigurationDeleteButton({
                 className
             )}
             onClick={onClick}
-        >
-            <Trash2 aria-hidden="true" className="size-4" />
-        </Button>
+        />
     );
 }
 
@@ -112,20 +111,18 @@ export function ConfigurationActionDialog({
                                 : `Permanently delete “${configuration.name}”?`}
                         </p>
                     ) : (
-                        <label className="grid gap-1">
-                            New API key
-                            <Input
-                                ref={(element) => {
-                                    initialFocus.current = element;
-                                }}
-                                name="api_key"
-                                type="password"
-                                autoComplete="off"
-                                maxLength={512}
-                                required
-                                disabled={busy}
-                            />
-                        </label>
+                        <PasswordInput
+                            label="New API key"
+                            ref={(element) => {
+                                initialFocus.current = element;
+                            }}
+                            name="api_key"
+
+                            autoComplete="off"
+                            maxLength={512}
+                            required
+                            disabled={busy}
+                        />
                     )}
                     {error && (
                         <p role="alert" className="text-destructive">
@@ -150,7 +147,7 @@ export function ConfigurationActionDialog({
                                 : undefined
                         }
                         type="button"
-                        variant="ghost"
+                        appearance="quiet"
                         disabled={busy}
                         onClick={onDismiss}
                     >
@@ -158,7 +155,7 @@ export function ConfigurationActionDialog({
                     </Button>
                     <Button
                         type="submit"
-                        variant={deleting ? "destructive" : "default"}
+                        intent={deleting ? "destructive" : "default"}
                         disabled={busy || (deleting && active)}
                     >
                         {deleting ? "Delete configuration" : "Save key"}

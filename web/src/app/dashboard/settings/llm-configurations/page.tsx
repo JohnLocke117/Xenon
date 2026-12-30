@@ -6,7 +6,7 @@ export default async function LLMConfigurationsPage() {
 
     return (
         <>
-            <h1 className="mb-6 text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="mb-10 font-editorial text-4xl sm:text-[40px]">
                 LLM Configurations
             </h1>
             <LLMConfigurations />

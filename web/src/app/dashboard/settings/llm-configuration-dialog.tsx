@@ -1,8 +1,16 @@
 "use client";
 
+import {
+    Button,
+    TextField,
+    NumberInput,
+    PasswordInput,
+    Select,
+    Combobox,
+    Checkbox,
+} from "@johnlocke117/compass-ui";
 import { useRef, useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+
 import { Modal } from "@/components/ui/modal";
 import {
     llm,
@@ -17,9 +25,6 @@ import {
     ConfigurationDeleteButton,
     type ConfigurationAction,
 } from "./llm-configuration-action";
-
-const selectClass =
-    "h-10 w-full min-w-0 rounded-control border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 function ModelDetails({
     model,
@@ -99,13 +104,7 @@ export function ConfigurationDialog({
             !catalog.models.some((model) => model.id === existing.model)
         )
     );
-    const [search, setSearch] = useState("");
     const selected = catalog.models.find((model) => model.id === modelId);
-    const matches = catalog.models.filter((model) =>
-        (model.name + " " + model.id)
-            .toLowerCase()
-            .includes(search.trim().toLowerCase())
-    );
     const manualEntry = manual || !catalog.models.length;
     const path = existing ? "configurations/" + existing.id : "configurations";
 
@@ -213,67 +212,55 @@ export function ConfigurationDialog({
                         className="grid min-w-0 gap-4 px-4 py-5 sm:px-6"
                     >
                         <div className="grid gap-4 sm:grid-cols-2">
-                            <label className="grid gap-1 text-sm">
-                                Name
-                                <Input
-                                    name="name"
-                                    ref={nameInput}
-                                    defaultValue={existing?.name}
-                                    required
-                                    maxLength={120}
-                                />
-                            </label>
-                            <label className="grid gap-1 text-sm">
-                                Provider
-                                <select
-                                    className={selectClass}
-                                    value={provider}
-                                    disabled={Boolean(existing)}
-                                    onChange={(event) => {
-                                        setProvider(
-                                            event.target.value as Provider
-                                        );
-                                        setModelId("");
-                                        setError("");
-                                        setNotice("");
-                                    }}
-                                >
-                                    {(existing
-                                        ? [existing.provider]
-                                        : providers
-                                    ).map((option) => (
-                                        <option key={option} value={option}>
-                                            {providerName[option]}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                        </div>
-                        <label className="grid gap-1 text-sm">
-                            Description
-                            <Input
-                                name="description"
-                                defaultValue={existing?.description ?? ""}
-                                maxLength={1000}
+                            <TextField
+                                label="Name"
+                                name="name"
+                                ref={nameInput}
+                                defaultValue={existing?.name}
+                                required
+                                maxLength={120}
                             />
-                        </label>
+                            <Select
+                                label="Provider"
+                                value={provider}
+                                disabled={!!existing}
+                                options={(existing
+                                    ? [existing.provider]
+                                    : providers
+                                ).map((value) => ({
+                                    value,
+                                    label: providerName[value],
+                                }))}
+                                onValueChange={(value) => {
+                                    if (!value) return;
+                                    setProvider(value as Provider);
+                                    setModelId("");
+                                    setError("");
+                                    setNotice("");
+                                }}
+                            />
+                        </div>
+                        <TextField
+                            label="Description"
+                            name="description"
+                            defaultValue={existing?.description ?? ""}
+                            maxLength={1000}
+                        />
                         {provider === "openrouter" && (
                             <>
                                 {!existing && (
-                                    <label className="grid gap-1 text-sm">
-                                        API key
-                                        <Input
-                                            name="api_key"
-                                            type="password"
-                                            autoComplete="off"
-                                            required
-                                            maxLength={512}
-                                            onChange={() => {
-                                                setError("");
-                                                setNotice("");
-                                            }}
-                                        />
-                                    </label>
+                                    <PasswordInput
+                                        label="API key"
+                                        name="api_key"
+
+                                        autoComplete="off"
+                                        required
+                                        maxLength={512}
+                                        onChange={() => {
+                                            setError("");
+                                            setNotice("");
+                                        }}
+                                    />
                                 )}
                                 {existing?.has_credential && (
                                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -281,7 +268,7 @@ export function ConfigurationDialog({
                                         <Button
                                             type="button"
                                             size="sm"
-                                            variant="outline"
+                                            appearance="secondary"
                                             aria-haspopup="dialog"
                                             onClick={(event) =>
                                                 onAction({
@@ -305,8 +292,7 @@ export function ConfigurationDialog({
                                 )}
                                 {catalog.models.length > 0 && (
                                     <label className="flex items-center gap-2 text-sm">
-                                        <input
-                                            type="checkbox"
+                                        <Checkbox
                                             checked={manual}
                                             onChange={(event) =>
                                                 setManual(event.target.checked)
@@ -316,67 +302,27 @@ export function ConfigurationDialog({
                                     </label>
                                 )}
                                 {manualEntry ? (
-                                    <label className="grid gap-1 text-sm">
-                                        Model ID
-                                        <Input
-                                            value={modelId}
-                                            onChange={(event) =>
-                                                setModelId(event.target.value)
-                                            }
-                                            required
-                                            maxLength={255}
-                                        />
-                                    </label>
+                                    <TextField
+                                        label="Model ID"
+                                        value={modelId}
+                                        onChange={(event) =>
+                                            setModelId(event.target.value)
+                                        }
+                                        required
+                                        maxLength={255}
+                                    />
                                 ) : (
-                                    <>
-                                        <label className="grid gap-1 text-sm">
-                                            Search models
-                                            <Input
-                                                value={search}
-                                                onChange={(event) =>
-                                                    setSearch(
-                                                        event.target.value
-                                                    )
-                                                }
-                                            />
-                                        </label>
-                                        <label className="grid gap-1 text-sm">
-                                            Model
-                                            <select
-                                                className={selectClass}
-                                                value={modelId}
-                                                onChange={(event) =>
-                                                    setModelId(
-                                                        event.target.value
-                                                    )
-                                                }
-                                                required
-                                            >
-                                                <option value="">
-                                                    Select a model
-                                                </option>
-                                                {selected &&
-                                                    !matches.includes(
-                                                        selected
-                                                    ) && (
-                                                        <option
-                                                            value={selected.id}
-                                                        >
-                                                            {selected.name}
-                                                        </option>
-                                                    )}
-                                                {matches.map((model) => (
-                                                    <option
-                                                        key={model.id}
-                                                        value={model.id}
-                                                    >
-                                                        {model.name} ({model.id}
-                                                        )
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </label>
-                                    </>
+                                    <Combobox
+                                        label="Model"
+                                        placeholder="Search models"
+                                        value={modelId}
+                                        options={catalog.models.map((m) => ({
+                                            value: m.id,
+                                            label: m.name + " (" + m.id + ")",
+                                        }))}
+                                        onValueChange={setModelId}
+                                        required
+                                    />
                                 )}
                                 {(modelId ||
                                     catalog.freshness === "unavailable") && (
@@ -390,43 +336,37 @@ export function ConfigurationDialog({
                                     className="grid gap-3 sm:grid-cols-2"
                                 >
                                     {selected?.temperature === true && (
-                                        <label className="grid gap-1 text-sm">
-                                            Temperature
-                                            <Input
-                                                name="temperature"
-                                                type="number"
-                                                min="0"
-                                                max="2"
-                                                step="any"
-                                                defaultValue={
-                                                    existing?.model === modelId
-                                                        ? (existing.parameters
-                                                              .temperature ??
-                                                          "")
-                                                        : ""
-                                                }
-                                            />
-                                        </label>
-                                    )}
-                                    <label className="grid gap-1 text-sm">
-                                        Maximum output tokens
-                                        <Input
-                                            name="max_output_tokens"
-                                            type="number"
-                                            min="1"
-                                            max={
-                                                selected?.max_output_tokens ??
-                                                2_000_000
-                                            }
+                                        <NumberInput
+                                            label="Temperature"
+                                            name="temperature"
+
+                                            min="0"
+                                            max="2"
+                                            step="any"
                                             defaultValue={
                                                 existing?.model === modelId
                                                     ? (existing.parameters
-                                                          .max_output_tokens ??
-                                                      "")
+                                                          .temperature ?? "")
                                                     : ""
                                             }
                                         />
-                                    </label>
+                                    )}
+                                    <NumberInput
+                                        label="Maximum output tokens"
+                                        name="max_output_tokens"
+
+                                        min="1"
+                                        max={
+                                            selected?.max_output_tokens ??
+                                            2_000_000
+                                        }
+                                        defaultValue={
+                                            existing?.model === modelId
+                                                ? (existing.parameters
+                                                      .max_output_tokens ?? "")
+                                                : ""
+                                        }
+                                    />
                                 </div>
                             </>
                         )}
@@ -452,7 +392,7 @@ export function ConfigurationDialog({
                 <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-4 sm:px-6">
                     <Button
                         type="button"
-                        variant="outline"
+                        appearance="secondary"
                         disabled={pending !== null}
                         onClick={(event) =>
                             void check(event.currentTarget.form)
@@ -463,7 +403,7 @@ export function ConfigurationDialog({
                     <div className="ml-auto flex flex-wrap justify-end gap-2">
                         <Button
                             type="button"
-                            variant="ghost"
+                            appearance="quiet"
                             disabled={pending !== null}
                             onClick={onDismiss}
                         >
