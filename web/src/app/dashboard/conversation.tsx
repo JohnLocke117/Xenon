@@ -13,7 +13,7 @@ import {
 } from "react";
 import { Streamdown } from "streamdown";
 import { Button } from "@/components/ui/button";
-import { XenonIcon } from "@/components/xenon-icon";
+import { TextArea, IconButton, CodeBlock } from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
 import { ModelPicker } from "./active-llm";
 import { MessageActions } from "./message-actions";
@@ -31,6 +31,26 @@ import {
     type SavedChat,
 } from "@/lib/chat-client";
 
+const markdownComponents: import("streamdown").StreamdownProps["components"] = {
+    pre: ({ node, children }) => {
+        const code = node?.children[0];
+        if (
+            code?.type !== "element" ||
+            code.tagName !== "code" ||
+            code.children[0]?.type !== "text"
+        )
+            return <pre>{children}</pre>;
+        const language = String(code.properties.className ?? "").replace(
+            /^language-/,
+            ""
+        );
+        return (
+            <CodeBlock label={language || "Code"} copyable>
+                {code.children[0].value}
+            </CodeBlock>
+        );
+    },
+};
 const markdownPlugins = {
     code: createCodePlugin({ themes: ["github-light", "github-light"] }),
     math: createMathPlugin({ singleDollarTextMath: true }),
@@ -626,7 +646,7 @@ export function Conversation({
             )}
         >
             {chat && (
-                <header className="flex min-h-13 shrink-0 items-center border-b py-2 pe-4 ps-14 md:px-6">
+                <header className="flex min-h-16 shrink-0 items-center py-2 pe-4 ps-14 md:px-6">
                     <h1 className="min-w-0 text-base font-semibold wrap-anywhere">
                         {chat.title}
                     </h1>
@@ -643,7 +663,7 @@ export function Conversation({
                         64;
                 }}
             >
-                <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">
+                <div className="mx-auto flex min-h-full w-full max-w-[784px] flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">
                     {chatId && !chat && !history.items.length && (
                         <p
                             role={notice ? undefined : "status"}
@@ -671,26 +691,14 @@ export function Conversation({
                                 <li
                                     key={message.id}
                                     className={cn(
-                                        "group/message w-fit min-w-24 max-w-[93%] rounded-surface px-4 py-3 text-sm leading-relaxed sm:max-w-[84%]",
+                                        "group/message flex flex-col min-w-0 text-base leading-6",
                                         message.role === "user"
-                                            ? "ms-auto bg-primary text-primary-foreground"
-                                            : "me-auto bg-muted"
+                                            ? "ms-auto max-w-[93%] items-end sm:max-w-[84%]"
+                                            : "w-full"
                                     )}
                                 >
-                                    <div
-                                        className={cn(
-                                            "mb-2 flex items-center gap-2 text-xs font-semibold",
-                                            message.role === "user"
-                                                ? "text-primary-foreground/75"
-                                                : "text-muted-foreground"
-                                        )}
-                                    >
-                                        {message.role === "assistant" && (
-                                            <span className="grid size-7 place-items-center rounded-full bg-muted text-foreground">
-                                                <XenonIcon size={16} />
-                                            </span>
-                                        )}
-                                        <span>
+                                    <div className="order-last flex items-center mt-1">
+                                        <span className="sr-only">
                                             {message.role === "user"
                                                 ? "You"
                                                 : "Assistant"}
@@ -791,6 +799,9 @@ export function Conversation({
                                                         <Streamdown
                                                             key={index}
                                                             className="min-w-0 wrap-anywhere overflow-x-auto"
+                                                            components={
+                                                                markdownComponents
+                                                            }
                                                             plugins={
                                                                 markdownPlugins
                                                             }
@@ -807,7 +818,12 @@ export function Conversation({
                                                     ) : (
                                                         <p
                                                             key={index}
-                                                            className="whitespace-pre-wrap wrap-anywhere"
+                                                            className={cn(
+                                                                "whitespace-pre-wrap wrap-anywhere",
+                                                                message.role ===
+                                                                    "user" &&
+                                                                    "rounded-panel bg-muted px-5 py-4"
+                                                            )}
                                                         >
                                                             {part.text}
                                                         </p>
@@ -902,26 +918,26 @@ export function Conversation({
             </div>
             <div
                 className={cn(
-                    "mx-auto w-full max-w-3xl shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-5",
+                    "mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
                     empty && "my-auto py-8 sm:py-8"
                 )}
             >
                 {empty && (
                     <div className="mb-6 flex flex-col items-center gap-3 text-center">
-                        <XenonIcon size={48} />
-                        <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                            Let’s Get Started
+                        <h2 className="font-editorial text-4xl sm:text-[40px] leading-12">
+                            What’s on your mind?
                         </h2>
                     </div>
                 )}
                 <form
                     onSubmit={submit}
-                    className="relative rounded-panel border bg-card p-3 shadow-sm"
+                    className="relative rounded-panel border bg-card p-3 focus-within:border-ring"
                 >
-                    <label htmlFor="chat-composer" className="sr-only">
-                        Message Xenon
-                    </label>
-                    <textarea
+                    <TextArea
+                        label="Message Xenon"
+                        hideLabel
+                        appearance="embedded"
+                        autoGrow
                         ref={composerInput}
                         id="chat-composer"
                         value={draft}
@@ -943,12 +959,11 @@ export function Conversation({
                             if (!event.repeat)
                                 event.currentTarget.form?.requestSubmit();
                         }}
-                        className="field-sizing-content block min-h-6 max-h-[min(12rem,32dvh)] w-full resize-none overflow-y-auto bg-transparent p-0 text-base/6 outline-none placeholder:text-muted-foreground"
                     />
                     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                         <ModelPicker
                             busy={sending || !!activeRunId}
-                            openBelow={empty}
+
                             switching={switchingModel}
                             onSwitchingChange={setSwitchingModel}
                         />
@@ -982,19 +997,17 @@ export function Conversation({
                                 </Button>
                             </div>
                         ) : (
-                            <Button
+                            <IconButton
+                                icon={<ArrowUp />}
+                                appearance="primary"
                                 type="submit"
-                                size="sm"
-                                className="aspect-square shrink-0 p-0"
                                 disabled={
                                     composerDisabled ||
                                     !draft.trim() ||
                                     interactionBusy
                                 }
                                 aria-label="Send message"
-                            >
-                                <ArrowUp size={16} aria-hidden="true" />
-                            </Button>
+                            />
                         )}
                     </div>
                 </form>

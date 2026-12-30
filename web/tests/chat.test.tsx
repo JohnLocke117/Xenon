@@ -150,7 +150,7 @@ test("Enter creates a chat and sends the first draft without remounting the comp
         name: "Message Xenon",
     });
     expect(
-        screen.getByRole("heading", { name: "Let’s Get Started" })
+        screen.getByRole("heading", { name: "What’s on your mind?" })
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a chat" })).toBeNull();
     expect(composer.disabled).toBe(false);
@@ -181,7 +181,7 @@ test("Enter creates a chat and sends the first draft without remounting the comp
     ).toHaveLength(1);
     expect(window.location.search).toBe("?chat=" + id);
     expect(
-        screen.queryByRole("heading", { name: "Let’s Get Started" })
+        screen.queryByRole("heading", { name: "What’s on your mind?" })
     ).toBeNull();
 
     const completed = { ...run, status: "completed" as const };
@@ -215,7 +215,7 @@ test("keeps the first draft available when creating a chat fails", async () => {
 
     await screen.findByText("Could not create chat.");
     expect(
-        screen.getByRole("heading", { name: "Let’s Get Started" })
+        screen.getByRole("heading", { name: "What’s on your mind?" })
     ).toBeTruthy();
     expect(
         screen.getByRole<HTMLTextAreaElement>("textbox", {
@@ -289,7 +289,7 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     await screen.findByRole("heading", { name: saved.title });
     expect(
-        screen.getByRole("heading", { name: "Let’s Get Started" })
+        screen.getByRole("heading", { name: "What’s on your mind?" })
     ).toBeTruthy();
     expect(new URL(window.location.href).searchParams.get("chat")).toBe(id);
     compose("Where should we start?");
@@ -377,24 +377,33 @@ test("switches the account model from the composer and keeps the draft through a
     const composer = screen.getByRole<HTMLTextAreaElement>("textbox", {
         name: "Message Xenon",
     });
-    const picker = screen.getByRole("button", { name: "Choose model" });
-    fireEvent.change(composer, { target: { value: "Keep this draft" } });
-    fireEvent.click(picker);
-    const option = await screen.findByRole<HTMLButtonElement>("button", {
-        name: /Second/,
+    Object.assign(HTMLElement.prototype, {
+        scrollIntoView: vi.fn(),
+        hasPointerCapture: () => false,
     });
-    await waitFor(() => expect(option.disabled).toBe(false));
-    fireEvent.click(option);
+    const picker = await screen.findByRole<HTMLButtonElement>("combobox", {
+        name: "Choose model",
+    });
+    await waitFor(() => expect(picker.textContent).toContain("mock · First"));
+    fireEvent.change(composer, { target: { value: "Keep this draft" } });
+    async function selectSecond() {
+        fireEvent.keyDown(picker, { key: "ArrowDown" });
+        const option = await screen.findByRole("option", {
+            name: "mock · Second",
+        });
+        fireEvent.keyDown(option, { key: "Enter" });
+    }
+    await selectSecond();
     await screen.findByRole("alert", { name: "" });
     expect(picker.textContent).toContain("First");
     expect(composer.value).toBe("Keep this draft");
-    await waitFor(() => expect(option.disabled).toBe(true));
+    await waitFor(() => expect(picker.disabled).toBe(true));
 
     conflict = false;
     blocked = false;
     fireEvent(window, new Event("focus"));
-    await waitFor(() => expect(option.disabled).toBe(false));
-    fireEvent.click(option);
+    await waitFor(() => expect(picker.disabled).toBe(false));
+    await selectSecond();
     await waitFor(() => expect(picker.textContent).toContain("Second"));
     expect(picker.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(picker);
