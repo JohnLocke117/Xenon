@@ -1,3 +1,6 @@
+import { CompassProvider } from "@johnlocke117/compass-ui";
+import "@johnlocke117/compass-ui/fonts.css";
+import "@johnlocke117/compass-ui/styles.css";
 import "./globals.css";
 
 import type { Metadata } from "next";
@@ -14,7 +17,15 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
     return (
         <html lang="en">
-            <body>{children}</body>
+            <body>
+                <CompassProvider
+                    defaultMode="system"
+                    storageKey="xenon-mode"
+                    className="xenon"
+                >
+                    {children}
+                </CompassProvider>
+            </body>
         </html>
     );
 }

@@ -7,14 +7,6 @@
 @source "../../node_modules/@streamdown/code/dist/*.js";
 @source "../../node_modules/@streamdown/math/dist/*.js";
 
-@font-face {
-    font-family: "Avenir Next";
-    src: url("../../assets/fonts/AvenirNext-Regular.ttf") format("truetype");
-    font-style: normal;
-    font-weight: 400;
-    font-display: swap;
-}
-
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
@@ -37,7 +29,8 @@
     --font-sans: var(--xenon-font);
 }
 
-body {
+.xenon {
+    min-height: 100dvh;
     background: var(--background);
     color: var(--foreground);
     font-family: var(--xenon-font);
