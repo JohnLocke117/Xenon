@@ -139,8 +139,8 @@ export async function chatRequest(operation: ChatOperation) {
 export async function llmRequest(
     path: string,
     method: string,
-    body: string | undefined,
-    signal: AbortSignal
+    body?: string,
+    signal?: AbortSignal
 ) {
     const id = await sessionId();
     const session = id && (await resolveSession(id, "access"));
@@ -150,10 +150,12 @@ export async function llmRequest(
         "/api/v1/llm/" + path,
         method,
         body,
-        AbortSignal.any([
-            signal,
-            AbortSignal.timeout(config().web.timeout_seconds * 1000),
-        ])
+        signal
+            ? AbortSignal.any([
+                  signal,
+                  AbortSignal.timeout(config().web.timeout_seconds * 1000),
+              ])
+            : undefined
     );
     if (response.status === 401) await revoke(id);
     return response;

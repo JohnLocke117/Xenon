@@ -1,5 +1,6 @@
 """Commit turns and enforce durable generation state transitions."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
@@ -8,15 +9,17 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from src.api.models.chat_model import EditRun, RegenerateRun, RunSubmission, RunView
-from src.config.llm import CONTEXT_MESSAGE_LIMIT, CONTEXT_SCAN_LIMIT, MAX_MESSAGE_CHARS, LLMSettings
+from src.config.llm import CONTEXT_SCAN_LIMIT, LLMSettings
 from src.config.settings import Settings
 from src.db.models.chat import ACTIVE_STATUSES, Chat, GenerationRun, Message, RunStatus
+from src.db.models.user import User
 from src.db.resource_id import format_resource_id, new_resource_id, parse_resource_id
 from src.db.session import SessionLocal
 from src.exceptions.exceptions import NotFoundError
 from src.exceptions.problem_detail import ProblemDetail
-from src.llm.provider import ChatRequest, Done
-from src.llm.provider import Message as ProviderMessage
+from src.llm.context import Candidate, assemble
+from src.llm.metadata import ModelDetail
+from src.llm.provider import ChatRequest, Done, ProviderError
 from src.llm.service import ProviderConfiguration
 from src.services.chat import (
     ChatConflict,
@@ -93,7 +96,12 @@ def admit_turn(
     require_idle(db, chat.id)
     expected = parse_resource_id("msg", body.expected_leaf_id) if body.expected_leaf_id else None
     require_selected_leaf(chat, expected)
-    provider = ConfigurationService(db, user_id, settings).resolve()
+    provider = replace(
+        ConfigurationService(db, user_id, settings).resolve(),
+        system_instructions=db.scalar(
+            select(User.custom_instructions).where(User.user_id == user_id)
+        ),
+    )
     input_id = turn_input(db, chat, body)
     assistant = Message(
         id=new_resource_id(),
@@ -169,7 +177,13 @@ def lock_generation(db: Session, chat_id: UUID, run_id: UUID) -> GenerationRun |
     return run
 
 
-def prepare_run(chat_id: UUID, run_id: UUID, settings: LLMSettings) -> ChatRequest | None:
+def prepare_run(
+    chat_id: UUID,
+    run_id: UUID,
+    settings: LLMSettings,
+    configuration: ProviderConfiguration,
+    detail: ModelDetail | None,
+) -> ChatRequest | None:
     """Claim a pending attempt and save exactly which messages enter model context."""
     with SessionLocal.begin() as db:
         run = lock_generation(db, chat_id, run_id)
@@ -185,22 +199,32 @@ def prepare_run(chat_id: UUID, run_id: UUID, settings: LLMSettings) -> ChatReque
                 )
             )
         )
-        messages: list[ProviderMessage] = []
-        input_ids: list[str] = []
-        for node in path:
-            if node.role == "assistant" and node.id not in completed:
-                continue
-            text = "\n".join(part["text"] for part in node.content)
-            if text:
-                messages.append(ProviderMessage(role=node.role, content=text[:MAX_MESSAGE_CHARS]))
-                input_ids.append(format_resource_id("msg", node.id))
-            if len(messages) == CONTEXT_MESSAGE_LIMIT:
-                break
-        run.context_message_ids = input_ids[::-1]
+        context = assemble(
+            [
+                Candidate(
+                    id=format_resource_id("msg", node.id),
+                    role=node.role,
+                    text="\n".join(part["text"] for part in node.content),
+                    complete=node.role == "user" or node.id in completed,
+                )
+                for node in path
+            ],
+            configuration,
+            detail,
+        )
+        run.context_message_ids = context.message_ids
+        run.context_metadata = context.diagnostics
         run.status = "running"
         run.started_at = datetime.now(UTC)
         run.lease_expires_at = run.started_at + timedelta(seconds=settings.llm_run_lease_seconds)
-        return ChatRequest(messages=messages[::-1])
+    if context.request is None:
+        raise ProviderError(
+            422,
+            "context_budget_exceeded",
+            "Shorten your message or custom instructions, reduce the output limit, "
+            "or switch to a model with a larger context window.",
+        )
+    return context.request
 
 
 def checkpoint(chat_id: UUID, run_id: UUID, content: str | None, lease_seconds: float) -> bool:

@@ -96,7 +96,15 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
         def respond(request: httpx.Request) -> httpx.Response:
             self.assertEqual(str(request.url), "https://openrouter.ai/api/v1/chat/completions")
             self.assertEqual(request.headers["Authorization"], "Bearer unit-test-key")
-            self.assertEqual(json.loads(request.content)["max_tokens"], 50)
+            payload = json.loads(request.content)
+            self.assertEqual(payload["max_tokens"], 64)
+            self.assertEqual(
+                payload["messages"],
+                [
+                    {"role": "system", "content": "Be concise."},
+                    {"role": "user", "content": "Hello"},
+                ],
+            )
             return httpx.Response(
                 200,
                 text=(
@@ -117,7 +125,11 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
             events = [
                 event
                 async for event in provider.generate(
-                    ChatRequest(messages=[Message(role="user", content="Hello")])
+                    ChatRequest(
+                        max_output_tokens=64,
+                        system_instructions="Be concise.",
+                        messages=[Message(role="user", content="Hello")],
+                    )
                 )
             ]
         self.assertEqual(events[0], Delta(type="delta", text="Hi"))
@@ -127,11 +139,14 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(done.actual_model, "vendor/served")
 
     async def test_provider_errors_are_sanitized_and_stream_is_never_retried(self) -> None:
-        request = ChatRequest(messages=[Message(role="user", content="Hello")])
+        request = ChatRequest(
+            max_output_tokens=64, messages=[Message(role="user", content="Hello")]
+        )
         provider = OpenRouterProvider(MODEL, InferenceParameters(), SecretStr("unit-test-key"))
         for status, body, code in (
             (401, "unit-test-key", "provider_authentication"),
             (402, "unit-test-key", "provider_credits"),
+            (422, "System instructions are not supported", "provider_request_rejected"),
             (429, "unit-test-key", "provider_rate_limit"),
             (307, "unit-test-key", "provider_unavailable"),
             (200, 'data: {"error":{"message":"unit-test-key"}}\n', "provider_unavailable"),
@@ -172,7 +187,8 @@ class LiveOpenRouterSmokeTest(unittest.IsolatedAsyncioTestCase):
         model = os.environ["XENON_OPENROUTER_TEST_MODEL"]
         provider = OpenRouterProvider(model, InferenceParameters(max_output_tokens=64), key)
         request = ChatRequest(
-            messages=[Message(role="user", content="Reply with one word: ready.")]
+            max_output_tokens=64,
+            messages=[Message(role="user", content="Reply with one word: ready.")],
         )
         result = [event async for event in provider.generate(request)]
         self.assertIsInstance(result[-1], Done)

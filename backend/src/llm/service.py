@@ -25,6 +25,7 @@ class ProviderConfiguration:
     credential_version: int | None = None
     key: SecretStr | None = field(default=None, repr=False)
     mock_settings: MockSettings | None = None
+    system_instructions: str | None = field(default=None, repr=False)
 
     def public_settings(self) -> dict[str, object]:
         """Return only allowlisted settings for durable provenance."""

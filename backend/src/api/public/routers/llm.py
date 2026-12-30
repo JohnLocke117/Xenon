@@ -4,6 +4,7 @@ from fastapi import APIRouter, Response, status
 
 from src.api.deps import DbSession, SettingsDep
 from src.api.models.llm_model import (
+    AccountInstructions,
     Activation,
     ActiveConfiguration,
     ConfigurationCreate,
@@ -17,10 +18,12 @@ from src.api.models.llm_model import (
     ProviderType,
 )
 from src.api.public.deps import KeycloakPrincipalDep, PrincipalDep
+from src.db.models.user import User
 from src.llm.metadata import ModelDetail, ModelList, metadata
 from src.llm.openrouter import test_connection
 from src.llm.provider import ProviderError
 from src.services.llm_configurations import ConfigurationService, providers, require_provider, view
+from src.services.resources import lock_active_owner
 
 router = APIRouter(prefix="/api/v1/llm", tags=["llm"])
 
@@ -50,6 +53,29 @@ def validate_parameters(
         and params.max_output_tokens > item.max_output_tokens
     ):
         raise ProviderError(422, "output_limit", "Maximum output tokens exceeds the model limit.")
+
+
+@router.get("/instructions")
+def get_instructions(
+    principal: KeycloakPrincipalDep, db: DbSession, response: Response
+) -> AccountInstructions:
+    """Read instructions for the authenticated account."""
+    response.headers["Cache-Control"] = "no-store"
+    return AccountInstructions(instructions=db.get_one(User, principal.user_id).custom_instructions)
+
+
+@router.put("/instructions")
+def set_instructions(
+    body: AccountInstructions, principal: KeycloakPrincipalDep, db: DbSession, response: Response
+) -> AccountInstructions:
+    """Replace or clear the caller's instructions for future admissions."""
+    lock_active_owner(db, principal.user_id, exclusive=True)
+    user = db.get_one(User, principal.user_id, populate_existing=True)
+    user.custom_instructions = (body.instructions or "").strip() or None
+    result = AccountInstructions(instructions=user.custom_instructions)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get("/providers")

@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { LLMConfigurations } from "@/app/dashboard/settings/llm-configurations";
+import { CustomInstructions } from "@/app/dashboard/settings/custom-instructions";
 import type { ActiveConfiguration, LLMConfiguration } from "@/lib/llm-client";
 
 afterEach(() => {
@@ -361,5 +362,35 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
         expect(document.activeElement).toBe(
             screen.getByRole("button", { name: "Add configuration" })
         )
+    );
+});
+
+test("saves and clears account instructions from model settings", async () => {
+    const fetcher = vi.fn(async (_path: string, request?: RequestInit) => {
+        const { instructions } = JSON.parse(String(request?.body));
+        return Response.json({ instructions: instructions.trim() || null });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<CustomInstructions initialValue="" />);
+
+    const field = screen.getByRole("textbox", { name: "Instructions" });
+    const save = screen.getByRole("button", { name: "Save instructions" });
+    fireEvent.change(field, { target: { value: "Use numbered steps." } });
+    fireEvent.click(save);
+    expect(await screen.findByRole("status")).toHaveProperty(
+        "textContent",
+        "Instructions saved."
+    );
+    expect(fetcher).toHaveBeenCalledWith("/api/llm/instructions", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions: "Use numbered steps." }),
+    });
+
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(save);
+    expect(await screen.findByRole("status")).toHaveProperty(
+        "textContent",
+        "Instructions cleared."
     );
 });

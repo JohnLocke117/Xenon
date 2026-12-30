@@ -42,6 +42,7 @@ def verify(expire: str) -> None:
     assert client.get(gateway + "/auth/provision").status_code == 404
     assert client.get(gateway + "/auth/pats").status_code == 404
     assert client.get(ui + "/api/pats").status_code == 401
+    assert client.get(ui + "/api/llm/instructions").status_code == 401
     rejected = client.get(
         gateway + "/api/v1/health", headers={"Authorization": "Bearer abc.def.ghi"}
     )
@@ -276,6 +277,31 @@ def verify(expire: str) -> None:
         ).raise_for_status()
         assert active.json()["configuration"]["id"] == configuration_id
 
+        instructions_url = llm_url + "/instructions"
+        public_instructions_url = gateway + "/api/v1/llm/instructions"
+        settings_url = ui + "/dashboard/settings/llm-configurations"
+        assert client.get(instructions_url).raise_for_status().json() == {
+            "instructions": None
+        }
+        assert (
+            client.get(public_instructions_url, headers=pat_headers).status_code == 401
+        )
+        dashboard_instructions = "Use clear headings and concise examples."
+        instructions_body = {"instructions": dashboard_instructions}
+        assert client.put(instructions_url, json=instructions_body).status_code == 403
+        saved = client.put(
+            instructions_url, headers=chat_origin, json=instructions_body
+        )
+        assert saved.raise_for_status().json() == instructions_body
+        assert saved.headers["cache-control"] == "no-store"
+        assert (
+            dashboard_instructions in client.get(settings_url).raise_for_status().text
+        )
+        assert (
+            client.get(public_instructions_url, headers=headers).json()
+            == instructions_body
+        )
+
         # Exercise both the same-origin SSE proxy and public PAT gateway.
         chat_url = ui + "/api/chats"
         chat = client.post(
@@ -299,14 +325,31 @@ def verify(expire: str) -> None:
             lines = list(response.iter_lines())
             assert "event: accepted" in lines
             assert "event: delta" in lines
-            assert "event: terminal" in lines
+            terminal = json.loads(
+                lines[lines.index("event: terminal") + 1].removeprefix("data: ")
+            )
+            user_tokens = (len(body["content"][0]["text"]) + 3) // 4
+            assert terminal["status"] == "completed"
+            assert terminal["simulated_usage"]
+            assert (
+                terminal["input_tokens"]
+                == user_tokens + (len(dashboard_instructions) + 3) // 4
+            )
+            assert dashboard_instructions not in "\n".join(lines)
         public_chat = gateway + f"/api/v1/chats/{chat_id}"
+        api_instructions = "Use one sentence."
+        saved = client.put(
+            public_instructions_url,
+            headers=headers,
+            json={"instructions": api_instructions},
+        ).raise_for_status()
+        assert saved.json() == {"instructions": api_instructions}
         replay = client.post(
             public_chat + "/runs",
             headers=pat_headers | {"Idempotency-Key": run_key},
             json=body,
         )
-        assert replay.status_code == 200 and replay.json()["status"] == "completed"
+        assert replay.status_code == 200 and replay.json() == terminal
         history = client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
         assert [message["role"] for message in history["items"]] == [
             "user",
@@ -351,7 +394,19 @@ def verify(expire: str) -> None:
                 "expected_leaf_id": partial["leaf_id"],
             },
         ).raise_for_status()
-        assert "event: terminal" in alternate.text
+        frames = alternate.text.splitlines()
+        public_terminal = json.loads(
+            frames[frames.index("event: terminal") + 1].removeprefix("data: ")
+        )
+        assert public_terminal["status"] == "completed"
+        assert (
+            public_terminal["input_tokens"]
+            == user_tokens + (len(api_instructions) + 3) // 4
+        )
+        assert api_instructions not in alternate.text
+        assert client.put(
+            instructions_url, headers=chat_origin, json={"instructions": "  "}
+        ).raise_for_status().json() == {"instructions": None}
         alternative_path = (
             client.get(f"{chat_url}/{chat_id}/messages").raise_for_status().json()
         )

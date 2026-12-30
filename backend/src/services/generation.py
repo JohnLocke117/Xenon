@@ -15,6 +15,7 @@ from src.config.llm import LLMSettings
 from src.db.models.chat import RunStatus
 from src.db.resource_id import parse_resource_id
 from src.exceptions.problem_detail import ProblemDetail
+from src.llm.metadata import metadata
 from src.llm.provider import Delta, Done, ProviderError
 from src.llm.service import ProviderConfiguration, load_provider
 from src.services.chat_runs import checkpoint, finish_run, prepare_run
@@ -44,7 +45,17 @@ async def stream_run(
         yield sse("accepted", accepted.model_dump(mode="json"))
         deadline = started + settings.llm_generation_timeout_seconds
         async with asyncio.timeout(max(0, deadline - monotonic())):
-            prepared = await asyncio.to_thread(prepare_run, chat_id, run_id, settings)
+            detail = None
+            if configuration.provider == "openrouter":
+                detail = await asyncio.to_thread(
+                    metadata.model,
+                    configuration.provider,
+                    configuration.model,
+                    settings.llm_metadata_ttl_seconds,
+                )
+            prepared = await asyncio.to_thread(
+                prepare_run, chat_id, run_id, settings, configuration, detail
+            )
         if prepared is not None:
             provider = load_provider(configuration)
             async with aclosing(provider.generate(prepared)) as events:

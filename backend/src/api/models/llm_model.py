@@ -3,7 +3,25 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StringConstraints
+
+from src.api.models.chat_model import validate_storable_text
+from src.config.llm import MAX_INSTRUCTION_CHARS
+
+
+class AccountInstructions(BaseModel):
+    """Read or replace the signed-in account's optional custom instructions."""
+
+    model_config = ConfigDict(extra="forbid")
+    instructions: (
+        Annotated[
+            str,
+            StringConstraints(max_length=MAX_INSTRUCTION_CHARS),
+            AfterValidator(validate_storable_text),
+        ]
+        | None
+    )
+
 
 type ProviderType = Literal["openrouter", "mock"]
 type ConfigName = Annotated[

@@ -74,7 +74,7 @@ class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
             mock_settings=MockSettings.model_validate(settings.model_dump()),
         )
         provider = load_provider(config)
-        body = ChatRequest(messages=[Message(role="user", content="hi")])
+        body = ChatRequest(max_output_tokens=64, messages=[Message(role="user", content="hi")])
 
         async def generate() -> list[str]:
             """Return chunks from a fully consumed generation."""
@@ -99,7 +99,7 @@ class ChatProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_during_delay(self) -> None:
         """Cancel the stream and close the provider generator mid-generation."""
         provider = MockProvider(LLMSettings())
-        body = ChatRequest(messages=[Message(role="user", content="hi")])
+        body = ChatRequest(max_output_tokens=64, messages=[Message(role="user", content="hi")])
         entered = asyncio.Event()
 
         async def wait_forever(_: float) -> None:

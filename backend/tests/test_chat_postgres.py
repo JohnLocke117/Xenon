@@ -50,6 +50,7 @@ with patch.dict(
     from src.db.resource_id import new_resource_id, parse_resource_id
     from src.db.session import SessionLocal, engine
     from src.llm.fixtures import FIXTURES
+    from src.llm.metadata import ModelDetail, ModelMetadata
     from src.services.chat_runs import admit_turn, recover_expired_runs
     from src.services.generation import stream_run
     from src.services.llm_configurations import ConfigurationService
@@ -362,6 +363,7 @@ class ChatPostgresTests(unittest.TestCase):
 
             def stream_response(request: httpx.Request) -> httpx.Response:
                 self.assertEqual(request.headers["Authorization"], "Bearer " + second_key)
+                self.assertEqual(json.loads(request.content)["max_tokens"], 512)
                 return httpx.Response(
                     200,
                     text=(
@@ -373,11 +375,28 @@ class ChatPostgresTests(unittest.TestCase):
                 )
 
             transport = httpx.MockTransport(stream_response)
-            with patch(
-                "src.llm.openrouter.httpx.AsyncClient",
-                return_value=httpx.AsyncClient(transport=transport),
+            with (
+                patch(
+                    "src.llm.openrouter.httpx.AsyncClient",
+                    return_value=httpx.AsyncClient(transport=transport),
+                ),
+                patch(
+                    "src.services.generation.metadata.model",
+                    return_value=ModelDetail(
+                        model=ModelMetadata(
+                            provider="openrouter",
+                            id="vendor/custom",
+                            name="Fixture",
+                            context_window=8192,
+                            max_output_tokens=512,
+                        ),
+                        freshness="fresh",
+                        retrieved_at=datetime.now(UTC),
+                    ),
+                ) as catalog,
             ):
                 completion = events(self.send(self.chat(), "openrouter-stream"))[-1][1]
+            self.assertEqual(catalog.call_args.args[:2], ("openrouter", "vendor/custom"))
             self.assertEqual(completion["actual_model"], "vendor/served")
             self.assertEqual(completion["input_tokens"], 3)
             self.assertEqual(completion["cost_usd"], 0.000123)
@@ -412,6 +431,86 @@ class ChatPostgresTests(unittest.TestCase):
             self.assertNotIn(second_key, error.text)
         self.assertNotIn(mock_key, " ".join(messages.output))
         self.assertNotIn(second_key, " ".join(messages.output))
+
+    def test_instructions_are_isolated_and_snapshotted_at_admission(self) -> None:
+        path = "/api/v1/llm/instructions"
+        login = {"Authorization": "Bearer keycloak-fixture"}
+        instructions = "Use short examples."
+        chat_id = self.chat()
+        chat_key = parse_resource_id("chat", chat_id)
+        body = RunCreate.model_validate(turn())
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(
+            self.client.put(
+                path,
+                headers=self.headers,
+                json={
+                    "instructions": instructions,
+                },
+            ).status_code,
+            401,
+        )
+        with patch(
+            "src.api.public.deps.validate_access_token",
+            return_value=SimpleNamespace(subject=self.subject),
+        ):
+            self.assertEqual(
+                self.client.put(path, headers=login, json={"instructions": instructions}).json(),
+                {"instructions": instructions},
+            )
+            self.assertEqual(
+                self.client.put(
+                    path,
+                    headers=login,
+                    json={
+                        "instructions": "a" * 4001,
+                    },
+                ).status_code,
+                422,
+            )
+            with SessionLocal.begin() as db:
+                accepted, config = admit_turn(
+                    db, self.owner, chat_key, body, "instruction-run", self.settings
+                )
+            self.assertEqual(
+                self.client.put(path, headers=login, json={"instructions": "  "}).json(),
+                {"instructions": None},
+            )
+        with SessionLocal() as db:
+            self.assertIsNone(db.get_one(User, self.other).custom_instructions)
+            pending = db.get_one(GenerationRun, parse_resource_id("run", accepted.id))
+            self.assertIsNone(pending.context_metadata)
+        self.assertEqual(config.system_instructions, instructions)
+
+        async def complete() -> str:
+            frames = [frame async for frame in stream_run(accepted, self.settings.llm, config)]
+            return "".join(frames)
+
+        stream = asyncio.run(complete())
+        self.assertNotIn(instructions, stream)
+        replay = self.send(chat_id, "instruction-run").json()
+        self.assertEqual(replay["id"], accepted.id)
+        self.assertEqual(replay["input_tokens"], 2 + (len(instructions) + 3) // 4)
+        with SessionLocal() as db:
+            saved = db.get_one(GenerationRun, parse_resource_id("run", accepted.id))
+            self.assertEqual(saved.context_metadata["instruction_sources"], ["account"])
+            self.assertNotIn(instructions, json.dumps(saved.context_metadata))
+
+    def test_over_budget_turn_has_terminal_problem_and_no_provider_call(self) -> None:
+        chat_id = self.chat()
+        with patch("src.services.generation.load_provider") as provider:
+            response = self.send(chat_id, "oversized", turn("🧪" * 9000))
+        provider.assert_not_called()
+        accepted, terminal = (frame[1] for frame in events(response))
+        self.assertEqual(terminal["status"], "failed")
+        self.assertEqual(terminal["problem"]["code"], "context_budget_exceeded")
+        with SessionLocal() as db:
+            saved = db.get_one(GenerationRun, parse_resource_id("run", accepted["id"]))
+            self.assertEqual(saved.context_message_ids, [])
+            self.assertGreater(
+                saved.context_metadata["required_input_tokens_estimated"],
+                saved.context_metadata["input_budget_tokens"],
+            )
 
     def test_metadata_auth_and_hard_delete(self) -> None:
         """Use both auth flows and verify archive, revisions, and physical erasure."""
