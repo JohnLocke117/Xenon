@@ -20,7 +20,7 @@ export function SidebarAccount({
     const ShortcutIcon = exitSettings ? DoorOpen : Settings;
 
     return (
-        <footer className="mx-2.5 flex flex-wrap items-center gap-1 border-t py-4">
+        <footer className="mx-2.5 flex flex-wrap items-center gap-1 border-t py-5">
             <DropdownMenu
                 side="top"
                 align="start"

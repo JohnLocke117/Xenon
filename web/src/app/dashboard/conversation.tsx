@@ -655,8 +655,11 @@ export function Conversation({
             )}
         >
             {chat && (
-                <header className="flex min-h-16 shrink-0 items-center py-2 pe-4 ps-14 md:px-6">
-                    <h1 className="min-w-0 text-base font-semibold wrap-anywhere">
+                <header className="flex min-h-16 shrink-0 items-center py-2 pe-4 ps-14 md:px-9">
+                    <h1
+                        className="min-w-0 truncate text-base font-semibold"
+                        title={chat.title}
+                    >
                         {chat.title}
                     </h1>
                     <div className="ms-auto">
@@ -1002,7 +1005,7 @@ export function Conversation({
             </div>
             <div
                 className={cn(
-                    "mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
+                    "conversation-composer mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(2.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
                     empty && "my-auto pt-4 pb-8"
                 )}
             >

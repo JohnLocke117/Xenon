@@ -4,6 +4,8 @@ import { Activity } from "../activity";
 import { getSettingsAccount } from "./account";
 import { SettingsWorkspace } from "./settings-workspace";
 
+export const metadata = { title: "Settings | Xenon" };
+
 export default async function SettingsLayout({
     children,
 }: {

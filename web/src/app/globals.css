@@ -11,18 +11,15 @@
     --color-background: var(--compass-color-bg-canvas);
     --color-foreground: var(--compass-color-text-primary);
     --color-card: var(--compass-color-bg-surface);
-    --color-card-foreground: var(--compass-color-text-primary);
     --color-primary: var(--compass-color-action-primary-bg-default);
     --color-primary-foreground: var(--compass-color-action-primary-fg);
     --color-muted: var(--compass-color-bg-subtle);
     --color-muted-foreground: var(--compass-color-text-secondary);
     --color-accent: var(--compass-color-action-quiet-bg-hover);
     --color-border: var(--compass-color-border-subtle);
-    --color-input: var(--compass-color-border-control);
     --color-ring: var(--compass-color-border-focus);
     --color-destructive: var(--compass-color-status-error-text);
     --color-success: var(--compass-color-status-success-text);
-    --color-success-surface: var(--compass-color-status-success-surface);
     --radius-control: var(--compass-radius-md);
     --radius-surface: var(--compass-radius-lg);
     --radius-panel: var(--compass-radius-xl);
@@ -45,7 +42,8 @@
 [data-initials]::before {
     content: attr(data-initials);
 }
-.workspace-drawer.workspace-drawer {
+[role="dialog"].workspace-drawer {
+    width: 318px;
     background: var(--compass-color-bg-sidebar);
 }
 .workspace-drawer > div {
@@ -137,4 +135,26 @@ article.model-card {
 }
 .token-reveal {
     --dialog-height: 344px;
+}
+
+.xenon :is(a, button, textarea):focus-visible {
+    outline: 2px solid var(--compass-color-border-focus);
+    outline-offset: 2px;
+}
+.xenon #chat-composer:focus-visible {
+    outline: none;
+}
+.xenon form:has(#chat-composer:focus-visible) {
+    outline: 2px solid var(--compass-color-border-focus);
+}
+@media (forced-colors: active) {
+    .xenon :focus-visible {
+        outline: 2px solid Highlight;
+    }
+}
+@media (max-height: 540px) {
+    .conversation-composer {
+        max-height: 52dvh;
+        overflow-y: auto;
+    }
 }

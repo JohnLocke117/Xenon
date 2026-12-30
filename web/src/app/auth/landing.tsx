@@ -12,9 +12,9 @@ export function AuthLanding({
     failed?: boolean;
 }) {
     return (
-        <main className="flex min-h-dvh items-center justify-center px-6 py-12">
+        <main className="flex min-h-dvh items-center justify-center px-6 pt-12 pb-[max(3rem,16dvh)]">
             <section
-                className="flex max-w-md flex-col items-center gap-8 text-center"
+                className="flex w-full max-w-[464px] flex-col items-center gap-8 text-center"
                 aria-labelledby="auth-title"
             >
                 <XenonIcon size={64} />
@@ -24,23 +24,27 @@ export function AuthLanding({
                 >
                     Log in to Xenon
                 </h1>
+                <p className="text-muted-foreground">
+                    Continue to your workspace with Keycloak.
+                </p>
                 {failed ? (
                     <Alert
+                        className="w-full text-start"
                         tone="error"
                         role="alert"
-                        heading="Authentication didn’t complete."
+                        heading="Sign-in failed"
                     >
                         Try again to continue.
                     </Alert>
                 ) : intent === "expired" ? (
-                    <Alert role="status" heading="Your session ended.">
-                        Log in again to continue.
+                    <Alert
+                        className="w-full text-start"
+                        role="status"
+                        heading="Session expired"
+                    >
+                        Your session ended. Log in again to continue.
                     </Alert>
-                ) : (
-                    <p className="text-muted-foreground">
-                        Continue to your workspace with Keycloak.
-                    </p>
-                )}
+                ) : null}
                 <form
                     id="keycloak-entry"
                     action={continueWithKeycloak}

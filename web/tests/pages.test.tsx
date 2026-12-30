@@ -77,7 +77,7 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     expect(shell).toContain('aria-label="Model configurations"');
     expect(shell).toContain('aria-label="Personal access tokens"');
     expect(shell).toContain('aria-label="Account"');
-    expect(shell).toContain('aria-label="Exit Settings"');
+    expect(shell).toContain('aria-label="Back to chat"');
     expect(shell).toContain('aria-label="User profile: Alice"');
     expect(shell).toContain('href="/dashboard"');
     expect(shell).toContain('href="/dashboard/settings/llm-configurations"');

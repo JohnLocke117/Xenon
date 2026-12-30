@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@johnlocke117/compass-ui";
 
@@ -9,7 +8,7 @@ export function AuthSubmit() {
     return (
         <Button
             type="submit"
-            trailingIcon={<ArrowRight />}
+
             loading={pending}
             disabled={pending}
             aria-busy={pending}

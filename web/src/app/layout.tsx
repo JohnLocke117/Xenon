@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import atom from "../../assets/images/atom.png";
 
 export const metadata: Metadata = {
+    title: "Xenon",
     icons: {
         icon: { url: atom.src, type: "image/png", sizes: "512x512" },
         apple: atom.src,

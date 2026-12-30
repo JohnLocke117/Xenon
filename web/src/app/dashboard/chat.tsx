@@ -363,7 +363,7 @@ export function Chat({
             profileName={profileName}
             destination="settings"
         >
-            <div className="grid shrink-0 gap-1 px-[9px] py-3">
+            <div className="grid shrink-0 gap-0.5 px-2.5 pt-1 pb-3">
                 <button
                     type="button"
                     className={actionStyle}
@@ -412,7 +412,7 @@ export function Chat({
             >
                 <h2
                     id="saved-conversations-heading"
-                    className="mb-2 truncate px-6 text-xs font-semibold text-muted-foreground"
+                    className="mb-3.5 truncate px-[22px] text-sm font-semibold text-muted-foreground"
                 >
                     Recents
                 </h2>
@@ -426,7 +426,10 @@ export function Chat({
                     }}
                 >
                     {notice ? (
-                        <div className="space-y-1">
+                        <div className="space-y-2">
+                            <strong className="block text-sm">
+                                Couldn’t load history
+                            </strong>
                             <p
                                 role="alert"
                                 className="text-sm text-destructive"
@@ -454,7 +457,10 @@ export function Chat({
                                 Loading conversations…
                             </span>
                             {[1, 2, 3].map((key) => (
-                                <Skeleton key={key} className="my-4 block" />
+                                <Skeleton
+                                    key={key}
+                                    className="my-6 block w-full"
+                                />
                             ))}
                         </p>
                     ) : (
@@ -465,7 +471,7 @@ export function Chat({
                         )
                     )}
                     {sidebarChats.length > 0 && (
-                        <ul className="space-y-1">
+                        <ul className="space-y-2">
                             {sidebarChats.map((item) => {
                                 const active = item.id === selected;
                                 const chat =

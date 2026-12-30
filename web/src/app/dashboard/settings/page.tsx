@@ -9,18 +9,19 @@ import { profile } from "@/lib/backend";
 import { getSettingsAccount } from "./account";
 import { settingsPaths } from "./paths";
 
+export const metadata = { title: "Account | Xenon" };
+
 export default async function SettingsPage() {
     const { user } = await getSettingsAccount();
 
     return (
         <>
-            <h1 className="mb-10 font-editorial text-4xl sm:text-[40px]">
+            <h1 className="mb-2 font-editorial text-4xl sm:text-[40px]">
                 Account
             </h1>
-            <div className="divide-y [&>section]:space-y-5 [&>section]:py-10 [&>section:first-child]:pt-0">
+            <div className="divide-y [&>section]:space-y-5 [&>section]:py-10">
                 <section>
                     <h2 className="font-editorial text-[28px]">Profile</h2>
-                    <p>Update how you appear in Xenon.</p>
 
                     <p className="mb-5 text-sm wrap-anywhere text-muted-foreground">
                         {user.email} · {user.role}

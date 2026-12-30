@@ -61,7 +61,6 @@ export function WorkspaceNavigationButton({
                 aria-label="Open navigation"
                 aria-expanded={open}
                 aria-controls="workspace-drawer"
-
                 onClick={onOpen}
             />
         </div>
@@ -89,8 +88,6 @@ export function WorkspaceSidebar({
     profileName: string;
     destination: "chat" | "settings";
 }) {
-    const actionStyle = workspaceActionClassName;
-    const labelStyle = workspaceLabelClassName(expanded);
     const settings = destination === "chat";
     const drawerLabel = settings
         ? "Settings navigation"
@@ -104,7 +101,7 @@ export function WorkspaceSidebar({
                 <div className="flex flex-wrap items-center justify-between px-3 py-3">
                     <Link
                         href="/dashboard"
-                        aria-label="Exit Settings"
+                        aria-label="Back to chat"
                         className="flex h-10 items-center gap-3 px-2 text-sm hover:bg-accent"
                     >
                         <ArrowLeft size={18} />
@@ -124,11 +121,23 @@ export function WorkspaceSidebar({
                     )}
                 </div>
             ) : (
-                desktop && (
-                    <div className="flex shrink-0 items-center justify-between px-2.5 py-3">
-                        <button
-                            type="button"
-                            className={cn("group", actionStyle)}
+                <div className="flex h-[68px] shrink-0 items-center justify-between px-3">
+                    {expanded && (
+                        <span className="flex items-center gap-3 ps-1 font-editorial text-2xl">
+                            <XenonIcon size={32} />
+                            Xenon
+                        </span>
+                    )}
+                    {desktop && (
+                        <IconButton
+                            appearance="quiet"
+                            icon={
+                                expanded ? (
+                                    <PanelLeft />
+                                ) : (
+                                    <XenonIcon size={28} />
+                                )
+                            }
                             aria-label={
                                 expanded ? "Collapse sidebar" : "Expand sidebar"
                             }
@@ -138,45 +147,9 @@ export function WorkspaceSidebar({
                             aria-expanded={expanded}
                             aria-controls={controls}
                             onClick={onToggle}
-                        >
-                            <span className="relative grid size-11 shrink-0 place-items-center">
-                                <XenonIcon
-                                    size={32}
-                                    className={cn(
-                                        "motion-safe:transition-opacity",
-                                        !expanded &&
-                                            "group-hover:opacity-0 group-focus-visible:opacity-0"
-                                    )}
-                                />
-                                <PanelLeft
-                                    size={19}
-                                    aria-hidden="true"
-                                    className={cn(
-                                        "absolute opacity-0 motion-safe:transition-opacity",
-                                        !expanded &&
-                                            "group-hover:opacity-100 group-focus-visible:opacity-100"
-                                    )}
-                                />
-                            </span>
-                            <span
-                                className={cn(
-                                    labelStyle,
-                                    "font-editorial text-2xl"
-                                )}
-                            >
-                                Xenon
-                            </span>
-                            <PanelLeft
-                                size={17}
-                                aria-hidden="true"
-                                className={cn(
-                                    "ms-auto me-3 shrink-0 motion-safe:transition-opacity",
-                                    !expanded && "hidden"
-                                )}
-                            />
-                        </button>
-                    </div>
-                )
+                        />
+                    )}
+                </div>
             )}
             {children}
             <SidebarAccount

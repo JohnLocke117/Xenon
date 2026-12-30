@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { loadPATPage } from "@/lib/backend";
 import { PATManager, type PATMetadata } from "../../pats/pat-manager";
 
+export const metadata = { title: "Personal access tokens | Xenon" };
+
 export default async function PersonalAccessTokensPage() {
     const { response, now } = await loadPATPage();
     if (response.status === 401 || response.status === 403)
