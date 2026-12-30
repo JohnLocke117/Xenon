@@ -226,7 +226,7 @@ export function Conversation({
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [switching, setSwitching] = useState(false);
     const [switchingModel, setSwitchingModel] = useState(false);
-    const [messageEdit, setMessageEdit] = useState<{
+    const [edit, setMessageEdit] = useState<{
         id: string;
         text: string;
     } | null>(() =>
@@ -234,6 +234,10 @@ export function Conversation({
             ? { id: retry.target, text: retry.text }
             : null
     );
+    // Preserve only unresolved submissions when a chat becomes read-only.
+    const archived = !!chat?.archived_at;
+    if (archived && edit && retry?.operation !== "edit") setMessageEdit(null);
+    const messageEdit = archived ? null : edit;
     const controller = useRef<AbortController | null>(null);
     const conversationArea = useRef<HTMLElement>(null);
     const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -248,22 +252,14 @@ export function Conversation({
         if (editingMessageId) messageEditor.current?.focus();
     }, [editingMessageId]);
 
-    useLayoutEffect(() => {
-        const input = composerInput.current;
-        // Keep the native input limit without adding a counter to the compact composer.
-        if (input) input.maxLength = 16_000;
-        if (input && !window.CSS?.supports("field-sizing", "content"))
-            resizeComposer(input);
-    }, [draft]);
-
-    useEffect(() => {
-        const input = composerInput.current;
-        if (
-            !input ||
-            window.CSS?.supports("field-sizing", "content") ||
-            typeof ResizeObserver === "undefined"
-        )
-            return;
+    const mountComposer = useCallback((input: HTMLTextAreaElement | null) => {
+        composerInput.current = input;
+        if (!input) return;
+        // Compass adds a visible character counter when given a maxLength prop.
+        input.maxLength = 16_000;
+        if (window.CSS?.supports("field-sizing", "content")) return;
+        resizeComposer(input);
+        if (typeof ResizeObserver === "undefined") return;
         let width = input.getBoundingClientRect().width;
         const observer = new ResizeObserver(() => {
             const nextWidth = input.getBoundingClientRect().width;
@@ -272,8 +268,17 @@ export function Conversation({
             resizeComposer(input);
         });
         observer.observe(input);
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            composerInput.current = null;
+        };
     }, []);
+
+    useLayoutEffect(() => {
+        const input = composerInput.current;
+        if (input && !window.CSS?.supports("field-sizing", "content"))
+            resizeComposer(input);
+    }, [draft]);
 
     useLayoutEffect(() => {
         const area = transcript.current;
@@ -640,8 +645,8 @@ export function Conversation({
     const interactionBusy = pathBusy || managing;
     const composerDisabled =
         (chatId !== null && !chat) ||
-        !!chat?.archived_at ||
-        (!!messageEdit && !retry) ||
+        archived ||
+        !!messageEdit ||
         creating ||
         sending ||
         switching ||
@@ -1148,7 +1153,7 @@ export function Conversation({
                                 hideLabel
                                 appearance="embedded"
                                 autoGrow
-                                ref={composerInput}
+                                ref={mountComposer}
                                 id="chat-composer"
                                 value={draft}
                                 onChange={(event) =>

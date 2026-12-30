@@ -24,6 +24,7 @@ import {
 } from "./workspace-sidebar";
 import { ChatSearch } from "./chat-search";
 import { ChatActionDialog, ChatRow, type ChatAction } from "./chat-management";
+import { useDiscardDraft } from "./drafts";
 import { Conversation } from "./conversation";
 
 async function fetchList(signal: AbortSignal, next?: string) {
@@ -41,6 +42,7 @@ export function Chat({
     profileName?: string;
 }) {
     const router = useRouter();
+    const discardDraft = useDiscardDraft();
     const desktop = useDesktopWorkspace();
     const [historyExpanded, setHistoryExpanded] = useState(true);
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -309,6 +311,7 @@ export function Chat({
                 acceptMetadata(readChat(await response.json()));
             } else {
                 await chatFetch("/" + chat.id, { method: "DELETE" });
+                discardDraft(chat.id);
                 if (selectionId.current === chat.id) select(null);
                 setChats((items) =>
                     items.filter((item) => item.id !== chat.id)

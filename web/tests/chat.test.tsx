@@ -462,6 +462,8 @@ async function chooseChatAction(title: string, action: string) {
 test("renames, archives, restores, and removes a chat with confirmation", async () => {
     let chat = saved;
     const fetcher = installFetch((path, options) => {
+        if (path.endsWith("/messages"))
+            return page([message(userId, "Original")]);
         if (path.startsWith("/api/chats?")) {
             return Response.json({
                 items: chat.archived_at ? [] : [chat],
@@ -522,7 +524,13 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     );
     expect(conversation.queryByRole("button", { name: "Archive" })).toBeNull();
     expect(screen.queryByText("Chat", { exact: true })).toBeNull();
+    fireEvent.click(conversation.getByRole("button", { name: "Edit message" }));
     await chooseChatAction("Project notes", "Archive");
+    await waitFor(() =>
+        expect(
+            conversation.queryByRole("button", { name: "Save and generate" })
+        ).toBeNull()
+    );
     await conversation.findByText("Archived");
     expect(
         conversation.queryByRole("textbox", { name: "Message Xenon" })
@@ -557,6 +565,11 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
             ).disabled
         ).toBe(false)
     );
+    expect(
+        conversation.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).maxLength
+    ).toBe(16000);
     await chooseChatAction("Project notes", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(
@@ -1390,11 +1403,12 @@ test("returns focus to the header menu after cancelling a rename", async () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-test("offers setup instead of a composer when no models exist", async () => {
+test("mounts a limited composer when a model becomes active after setup", async () => {
+    let active = false;
     installFetch((path) =>
         path === "/api/llm/configurations"
             ? Response.json([])
-            : path === "/api/llm/active"
+            : !active && path === "/api/llm/active"
               ? Response.json({ configuration: null, switching_blocked: false })
               : undefined
     );
@@ -1406,6 +1420,15 @@ test("offers setup instead of a composer when no models exist", async () => {
             .getAttribute("href")
     ).toBe("/dashboard/settings/llm-configurations");
     expect(screen.queryByLabelText("Message Xenon")).toBeNull();
+    active = true;
+    fireEvent(window, new Event("focus"));
+    expect(
+        (
+            await screen.findByRole<HTMLTextAreaElement>("textbox", {
+                name: "Message Xenon",
+            })
+        ).maxLength
+    ).toBe(16000);
 });
 test("blocks submission without an active model and preserves the draft limit", async () => {
     installFetch((path) =>

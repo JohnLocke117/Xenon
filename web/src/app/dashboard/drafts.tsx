@@ -21,6 +21,14 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     }));
     return <Drafts.Provider value={drafts}>{children}</Drafts.Provider>;
 }
+export function useDiscardDraft() {
+    const drafts = useContext(Drafts);
+    return (id: string) => {
+        drafts?.text.delete(id);
+        drafts?.pending.delete(id);
+    };
+}
+
 export function useDraft(id: string | null) {
     const drafts = useContext(Drafts);
     const [draft, update] = useState(() => drafts?.text.get(id) ?? "");
