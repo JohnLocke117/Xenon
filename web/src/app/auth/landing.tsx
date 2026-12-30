@@ -11,8 +11,11 @@ export function AuthLanding({
     intent: AuthIntent;
     failed?: boolean;
 }) {
+    const hasNotice = failed || intent === "expired";
     return (
-        <main className="flex min-h-dvh items-center justify-center px-6 pt-12 pb-[max(3rem,16dvh)]">
+        <main
+            className={`flex min-h-dvh items-center justify-center px-6 pt-12 ${hasNotice ? "pb-[max(3rem,6dvh)]" : "pb-[max(3rem,16dvh)]"}`}
+        >
             <section
                 className="flex w-full max-w-[464px] flex-col items-center gap-8 text-center"
                 aria-labelledby="auth-title"

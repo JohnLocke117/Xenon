@@ -631,7 +631,8 @@ export function Conversation({
         sending ||
         switching ||
         !!retry;
-    const empty = history.items.length === 0 && (!chatId || !!chat);
+    const empty =
+        !chat?.archived_at && history.items.length === 0 && (!chatId || !!chat);
     const { picker, setup, ready } = useModelPicker({
         busy: sending || !!activeRunId,
         switching: switchingModel,
@@ -662,7 +663,25 @@ export function Conversation({
                     >
                         {chat.title}
                     </h1>
-                    <div className="ms-auto">
+                    <div className="ms-auto flex items-center gap-2">
+                        {chat.archived_at && (
+                            <>
+                                <strong className="text-sm">Archived</strong>
+                                <Button
+                                    appearance="secondary"
+                                    disabled={interactionBusy}
+                                    onClick={(event) =>
+                                        onAction(
+                                            chat,
+                                            "archive",
+                                            event.currentTarget
+                                        )
+                                    }
+                                >
+                                    Restore
+                                </Button>
+                            </>
+                        )}
                         <ChatMenu
                             header
                             selected
@@ -675,26 +694,6 @@ export function Conversation({
                         />
                     </div>
                 </header>
-            )}
-            {chat?.archived_at && (
-                <div className="mx-auto flex w-full max-w-[784px] items-center justify-between gap-3 px-4 py-3 sm:px-8">
-                    <div>
-                        <strong>Archived</strong>
-                        <p className="text-sm text-muted-foreground">
-                            Restore this conversation to send, edit or
-                            regenerate messages.
-                        </p>
-                    </div>
-                    <Button
-                        appearance="secondary"
-                        disabled={interactionBusy}
-                        onClick={(event) =>
-                            onAction(chat, "archive", event.currentTarget)
-                        }
-                    >
-                        Restore
-                    </Button>
-                </div>
             )}
             <div
                 ref={transcript}
@@ -1003,143 +1002,162 @@ export function Conversation({
                         )}
                 </div>
             </div>
-            <div
-                className={cn(
-                    "conversation-composer mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(2.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
-                    empty && "my-auto pt-4 pb-8"
-                )}
-            >
-                {empty && setup === "connect" ? (
-                    <EmptyState
-                        layout="onboarding"
-                        icon={<Box />}
-                        heading="Connect your first model"
-                        action={
-                            <Link
-                                href={settingsPaths.models}
-                                className="inline-flex h-10 items-center rounded-control bg-primary px-4 text-sm text-primary-foreground"
-                            >
-                                Add configuration
-                            </Link>
-                        }
-                    >
-                        Add an OpenRouter API key and choose a model to start
-                        chatting.
-                    </EmptyState>
-                ) : (
-                    empty && (
-                        <h2 className="mb-8 text-center font-editorial text-4xl sm:text-[40px] leading-12">
-                            What’s on your mind?
-                        </h2>
-                    )
-                )}
-                {retry && (
-                    <Alert
-                        role={sending ? "status" : "alert"}
-                        tone={sending ? "info" : "warning"}
-                        className="mb-3"
-                        heading={
-                            sending
-                                ? "Retrying your message…"
-                                : "We couldn’t confirm whether your message was sent."
-                        }
-                    >
-                        {sending
-                            ? "Checking whether Xenon already received it."
-                            : "You can safely retry without sending it twice."}
-                    </Alert>
-                )}
-                {!(empty && setup === "connect") && (
-                    <form
-                        onSubmit={submit}
-                        className="relative rounded-panel border bg-card px-3 pt-2 pb-3 focus-within:border-ring"
-                    >
-                        <TextArea
-                            label="Message Xenon"
-                            hideLabel
-                            appearance="embedded"
-                            autoGrow
-                            ref={composerInput}
-                            id="chat-composer"
-                            value={draft}
-                            onChange={(event) => setDraft(event.target.value)}
-                            disabled={composerDisabled}
-                            placeholder="Ask Xenon"
-                            enterKeyHint="send"
-                            rows={1}
-                            onKeyDown={(event) => {
-                                if (
-                                    event.key !== "Enter" ||
-                                    event.shiftKey ||
-                                    event.nativeEvent.isComposing ||
-                                    event.nativeEvent.keyCode === 229
-                                )
-                                    return;
-                                event.preventDefault();
-                                if (!event.repeat)
-                                    event.currentTarget.form?.requestSubmit();
-                            }}
-                        />
-                        <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
-                            {picker}
-                            {activeRunId ? (
-                                <IconButton
-                                    type="button"
-                                    aria-label="Stop"
-                                    icon={<Square />}
-                                    appearance="primary"
-                                    disabled={activeRun?.cancellation_requested}
-                                    onClick={() => void stop()}
-                                />
-                            ) : retry ? (
-                                <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        appearance="quiet"
-                                        disabled={sending}
-                                        onClick={() => {
-                                            setRetry(null);
-                                            setNotice("");
-                                        }}
-                                    >
-                                        Edit draft
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        disabled={!ready || sending}
-                                        onClick={() => void send(retry)}
-                                    >
-                                        Retry send
-                                    </Button>
-                                </div>
-                            ) : (
-                                <IconButton
-                                    icon={<ArrowUp />}
-                                    appearance="primary"
-                                    type="submit"
-                                    disabled={
-                                        composerDisabled ||
-                                        !ready ||
-                                        !draft.trim() ||
-                                        interactionBusy
-                                    }
-                                    aria-label="Send message"
-                                />
-                            )}
-                        </div>
-                    </form>
-                )}
-                {setup === "choose" && (
-                    <p className="mt-3 text-center text-sm text-muted-foreground">
-                        Choose a model to send messages.
+            {chat?.archived_at ? (
+                <div className="mx-auto w-full max-w-[784px] px-4 sm:px-8">
+                    <p className="border-t py-10 text-sm text-muted-foreground">
+                        Restore this conversation to send, edit or regenerate
+                        messages.
                     </p>
-                )}
-                {empty && notice && !retry && (
-                    <Alert role="alert" tone="error" heading={notice} />
-                )}
-            </div>
+                </div>
+            ) : (
+                <div
+                    className={cn(
+                        "conversation-composer mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(2.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
+                        empty && "my-auto pt-2 pb-8",
+                        empty && setup === "choose" && "sm:pt-10"
+                    )}
+                >
+                    {empty && setup === "connect" ? (
+                        <EmptyState
+                            layout="onboarding"
+                            icon={<Box />}
+                            heading="Connect your first model"
+                            action={
+                                <Link
+                                    href={settingsPaths.models}
+                                    className="inline-flex h-10 items-center rounded-control bg-primary px-4 text-sm text-primary-foreground"
+                                >
+                                    Add configuration
+                                </Link>
+                            }
+                        >
+                            Add an OpenRouter API key and choose a model to
+                            start chatting.
+                        </EmptyState>
+                    ) : (
+                        empty && (
+                            <h2 className="mb-8 text-center font-editorial text-4xl sm:text-[40px] leading-12">
+                                What’s on your mind?
+                            </h2>
+                        )
+                    )}
+                    {retry && (
+                        <Alert
+                            role={sending ? "status" : "alert"}
+                            tone={sending ? "info" : "warning"}
+                            className="mb-3"
+                            heading={
+                                sending
+                                    ? "Retrying your message…"
+                                    : "We couldn’t confirm whether your message was sent."
+                            }
+                        >
+                            {sending
+                                ? "Checking whether Xenon already received it."
+                                : "You can safely retry without sending it twice."}
+                        </Alert>
+                    )}
+                    {!(empty && setup === "connect") && (
+                        <form
+                            onSubmit={submit}
+                            className="relative rounded-panel border bg-card px-3 pt-2 pb-3 focus-within:border-ring"
+                        >
+                            <TextArea
+                                label="Message Xenon"
+                                hideLabel
+                                appearance="embedded"
+                                autoGrow
+                                ref={composerInput}
+                                id="chat-composer"
+                                value={draft}
+                                onChange={(event) =>
+                                    setDraft(event.target.value)
+                                }
+                                disabled={composerDisabled}
+                                placeholder="Ask Xenon"
+                                enterKeyHint="send"
+                                rows={1}
+                                onKeyDown={(event) => {
+                                    if (
+                                        event.key !== "Enter" ||
+                                        event.shiftKey ||
+                                        event.nativeEvent.isComposing ||
+                                        event.nativeEvent.keyCode === 229
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    if (!event.repeat)
+                                        event.currentTarget.form?.requestSubmit();
+                                }}
+                            />
+                            <div
+                                className={cn(
+                                    "flex flex-wrap items-center justify-end gap-2",
+                                    retry ? "mt-[22px]" : "mt-3.5 sm:mt-2.5"
+                                )}
+                            >
+                                {picker}
+                                {activeRunId ? (
+                                    <IconButton
+                                        type="button"
+                                        aria-label="Stop"
+                                        icon={<Square />}
+                                        appearance="primary"
+                                        disabled={
+                                            activeRun?.cancellation_requested
+                                        }
+                                        onClick={() => void stop()}
+                                    />
+                                ) : retry ? (
+                                    <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            appearance="quiet"
+                                            disabled={sending}
+                                            onClick={() => {
+                                                setRetry(null);
+                                                setNotice("");
+                                            }}
+                                        >
+                                            Edit draft
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={!ready || sending}
+                                            onClick={() => void send(retry)}
+                                        >
+                                            Retry send
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <IconButton
+                                        icon={<ArrowUp />}
+                                        appearance="primary"
+                                        type="submit"
+                                        disabled={
+                                            composerDisabled ||
+                                            !ready ||
+                                            !draft.trim() ||
+                                            interactionBusy
+                                        }
+                                        aria-label="Send message"
+                                    />
+                                )}
+                            </div>
+                        </form>
+                    )}
+                    {setup === "choose" && (
+                        <p className="mt-3 text-center text-sm text-muted-foreground">
+                            Choose a model to send messages.
+                        </p>
+                    )}
+                    {empty && notice && !retry && (
+                        <Alert role="alert" tone="error" heading={notice} />
+                    )}
+                </div>
+            )}
         </section>
     );
 }

@@ -119,8 +119,8 @@ button.search-result > span {
 article.model-card {
     position: relative;
     min-height: 192px;
-    padding: 24px;
-    gap: 10px;
+    padding: 20px 28px;
+    gap: 9px;
 }
 .model-card > span:first-child {
     justify-content: start;

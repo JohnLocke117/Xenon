@@ -54,6 +54,8 @@ export function MessageActions({
         return () => window.clearTimeout(timer);
     }, [copyStatus]);
 
+    if (readOnly && !text) return null;
+
     async function copy() {
         try {
             await navigator.clipboard.writeText(text);

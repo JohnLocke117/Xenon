@@ -522,15 +522,10 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     expect(conversation.queryByRole("button", { name: "Archive" })).toBeNull();
     expect(screen.queryByText("Chat", { exact: true })).toBeNull();
     await chooseChatAction("Project notes", "Archive");
-    await waitFor(() =>
-        expect(
-            (
-                screen.getByRole("textbox", {
-                    name: "Message Xenon",
-                }) as HTMLTextAreaElement
-            ).disabled
-        ).toBe(true)
-    );
+    await conversation.findByText("Archived");
+    expect(
+        conversation.queryByRole("textbox", { name: "Message Xenon" })
+    ).toBeNull();
     const sidebar = within(
         screen.getByRole("navigation", { name: "Workspace" })
     );
@@ -551,7 +546,7 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
         ).getByRole("button")
     );
     expect(screen.queryByRole("dialog")).toBeNull();
-    await chooseChatAction("Project notes", "Restore");
+    fireEvent.click(conversation.getByRole("button", { name: "Restore" }));
     await waitFor(() =>
         expect(
             (
@@ -894,6 +889,11 @@ test.each([
     ],
     [{ ...run, status: "failed" }, "", "The response failed."],
     [
+        { ...run, status: "failed" },
+        "Partial answer",
+        "The text above is still available to copy.",
+    ],
+    [
         { ...run, status: "completed" },
         "",
         "The model returned an empty response.",
@@ -910,6 +910,14 @@ test.each([
         });
         render(<Chat initialChatId={id} />);
         await screen.findByText(label);
+        if (generation.status === "failed") {
+            expect(
+                screen.queryAllByRole("button", { name: "Copy message" })
+            ).toHaveLength(text ? 1 : 0);
+            expect(
+                screen.getAllByRole("button", { name: "Regenerate" })
+            ).toHaveLength(1);
+        }
     }
 );
 

@@ -216,8 +216,7 @@ export function LLMConfigurations() {
                     Loading configurations…
                 </p>
             )}
-            <ul className="grid gap-6 pt-6">
-                {" "}
+            <ul className="grid gap-6 pt-12">
                 {configs?.map((item) => {
                     const selected = active?.configuration?.id === item.id;
                     return (
@@ -238,7 +237,6 @@ export function LLMConfigurations() {
                                             name={item.name}
                                             active={selected}
                                             disabled={busy}
-
                                             onClick={(event) =>
                                                 setAction({
                                                     kind: "delete",
@@ -248,8 +246,8 @@ export function LLMConfigurations() {
                                             }
                                         />
                                     </div>
-                                    <p className="text-sm text-muted-foreground">
-                                        <span className="block font-medium">
+                                    <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+                                        <span className="font-medium">
                                             {providerName[item.provider]}
                                         </span>
                                         <span className="block font-mono wrap-anywhere">
