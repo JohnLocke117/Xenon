@@ -49,6 +49,18 @@ class Resource(Timestamps, Base):
     kind: Mapped[str] = mapped_column(String(32))
 
 
+class Project(Timestamps, Base):
+    """Group an account's conversations and supply project instructions."""
+
+    __tablename__ = "project"
+
+    id: Mapped[UUID] = mapped_column(
+        ForeignKey("resource.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    instructions: Mapped[str | None] = mapped_column(Text)
+
+
 class Chat(Timestamps, Base):
     """Store conversation metadata and the shared selected leaf."""
 
@@ -61,12 +73,14 @@ class Chat(Timestamps, Base):
             use_alter=True,
         ),
         Index("ix_chat_activity", "last_activity_at", "id"),
+        Index("ix_chat_project_activity", "project_id", "last_activity_at", "id"),
         Index("ix_chat_search", text("to_tsvector('simple', title)"), postgresql_using="gin"),
     )
 
     id: Mapped[UUID] = mapped_column(
         ForeignKey("resource.id", ondelete="CASCADE"), primary_key=True
     )
+    project_id: Mapped[UUID | None] = mapped_column(ForeignKey("project.id", ondelete="SET NULL"))
     title: Mapped[str] = mapped_column(String(255))
     leaf_id: Mapped[UUID | None]
     default_model: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))

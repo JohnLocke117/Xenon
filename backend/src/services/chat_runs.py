@@ -32,6 +32,7 @@ from src.services.chat import (
     require_selected_leaf,
 )
 from src.services.llm_configurations import ConfigurationService
+from src.services.projects import owned_project
 from src.services.resources import lock_active_owner
 
 
@@ -96,8 +97,11 @@ def admit_turn(
     require_idle(db, chat.id)
     expected = parse_resource_id("msg", body.expected_leaf_id) if body.expected_leaf_id else None
     require_selected_leaf(chat, expected)
+    project = owned_project(db, user_id, chat.project_id) if chat.project_id is not None else None
     provider = replace(
         ConfigurationService(db, user_id, settings).resolve(),
+        project_id=format_resource_id("proj", project.id) if project is not None else None,
+        project_instructions=project.instructions if project is not None else None,
         system_instructions=db.scalar(
             select(User.custom_instructions).where(User.user_id == user_id)
         ),

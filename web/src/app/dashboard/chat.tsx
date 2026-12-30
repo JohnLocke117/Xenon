@@ -1,7 +1,8 @@
 "use client";
 import { Button, Skeleton } from "@johnlocke117/compass-ui";
 
-import { Plus, Search, CircleAlert } from "lucide-react";
+import { Plus, Search, CircleAlert, Folder } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -26,6 +27,8 @@ import { ChatSearch } from "./chat-search";
 import { ChatActionDialog, ChatRow, type ChatAction } from "./chat-management";
 import { useDiscardDraft } from "./drafts";
 import { Conversation } from "./conversation";
+import { MoveChatDialog } from "./projects/move-chat-dialog";
+import { projectHref } from "@/lib/project-client";
 
 async function fetchList(signal: AbortSignal, next?: string) {
     const query = new URLSearchParams({ archive: "active" });
@@ -62,7 +65,7 @@ export function Chat({
     } | null>(null);
     const [actionDialog, setActionDialog] = useState<{
         opener: HTMLButtonElement;
-        action: "rename" | "delete";
+        action: Exclude<ChatAction, "archive">;
         chat: SavedChat;
     } | null>(null);
     const [managing, setManaging] = useState<string | null>(null);
@@ -292,7 +295,11 @@ export function Chat({
 
     async function changeChat(
         chat: SavedChat,
-        fields: { title: string } | { archived: boolean } | null
+        fields:
+            | { title: string }
+            | { archived: boolean }
+            | { project_id: string | null }
+            | null
     ) {
         if (managementRequest.current) return;
         managementRequest.current = true;
@@ -353,6 +360,11 @@ export function Chat({
         else setActionDialog({ action, chat, opener });
     }
 
+    function dismissChatAction() {
+        setActionDialog(null);
+        setManagementError("");
+    }
+
     const actionStyle = workspaceActionClassName;
     const labelStyle = workspaceLabelClassName(expanded);
     const sidebar = (
@@ -400,6 +412,17 @@ export function Chat({
                     </span>
                     <span className={labelStyle}>Search</span>
                 </button>
+                <Link
+                    href="/dashboard/projects"
+                    className={actionStyle}
+                    aria-label="Projects"
+                    title={expanded ? undefined : "Projects"}
+                >
+                    <span className="grid size-11 shrink-0 place-items-center">
+                        <Folder size={17} aria-hidden="true" />
+                    </span>
+                    <span className={labelStyle}>Projects</span>
+                </Link>
             </div>
             <section
                 id="saved-conversations"
@@ -563,6 +586,16 @@ export function Chat({
                         {createNotice || managementError}
                     </p>
                 )}
+                {currentChat?.project_id && (
+                    <div className="shrink-0 border-b px-4 py-2 ps-14 text-sm md:ps-4">
+                        <Link
+                            className="inline-flex items-center gap-2 text-muted-foreground hover:underline"
+                            href={projectHref(currentChat.project_id)}
+                        >
+                            <Folder size={16} aria-hidden="true" /> View project
+                        </Link>
+                    </div>
+                )}
                 <div className="min-h-0 flex-1">
                     <Conversation
                         onAction={manageChat}
@@ -583,25 +616,40 @@ export function Chat({
                     />
                 </div>
             </div>
-            {actionDialog && (
-                <ChatActionDialog
-                    opener={actionDialog.opener}
-                    key={actionDialog.action + actionDialog.chat.id}
-                    action={actionDialog.action}
+            {actionDialog?.action === "move" ? (
+                <MoveChatDialog
+                    key={actionDialog.chat.id}
                     chat={actionDialog.chat}
+                    opener={actionDialog.opener}
                     busy={managing !== null}
                     error={managementError}
-                    onConfirm={(title) =>
-                        void changeChat(
-                            actionDialog.chat,
-                            actionDialog.action === "rename" ? { title } : null
-                        )
+                    onMove={(projectId) =>
+                        void changeChat(actionDialog.chat, {
+                            project_id: projectId,
+                        })
                     }
-                    onClose={() => {
-                        setActionDialog(null);
-                        setManagementError("");
-                    }}
+                    onClose={dismissChatAction}
                 />
+            ) : (
+                actionDialog && (
+                    <ChatActionDialog
+                        opener={actionDialog.opener}
+                        key={actionDialog.action + actionDialog.chat.id}
+                        action={actionDialog.action}
+                        chat={actionDialog.chat}
+                        busy={managing !== null}
+                        error={managementError}
+                        onConfirm={(title) =>
+                            void changeChat(
+                                actionDialog.chat,
+                                actionDialog.action === "rename"
+                                    ? { title }
+                                    : null
+                            )
+                        }
+                        onClose={dismissChatAction}
+                    />
+                )
             )}
             {searching && (
                 <ChatSearch

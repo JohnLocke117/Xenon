@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import Dashboard from "@/app/dashboard/page";
+import ProjectsPage from "@/app/dashboard/projects/page";
 import PATPage from "@/app/dashboard/pats/page";
 import Settings from "@/app/dashboard/settings/page";
 import SettingsLayout from "@/app/dashboard/settings/layout";
@@ -194,4 +195,27 @@ test("failed starts return to the same action panel for retry", async () => {
     expect(page).toContain('role="alert"');
     expect(page).toContain('name="intent" value="expired"');
     expect(page).toContain("Continue with Keycloak");
+});
+
+test("projects starts behind authenticated dashboard navigation", async () => {
+    vi.mocked(profile).mockResolvedValue({
+        deadline: 123,
+        response: Response.json({ name: "Alice" }),
+    });
+    const dashboard = renderToStaticMarkup(
+        await Dashboard({ searchParams: Promise.resolve({}) })
+    );
+    expect(dashboard).toContain('href="/dashboard/projects"');
+    const directory = renderToStaticMarkup(
+        await ProjectsPage({ searchParams: Promise.resolve({}) })
+    );
+    expect(directory).toContain("Create project");
+    const project = renderToStaticMarkup(
+        await ProjectsPage({
+            searchParams: Promise.resolve({ project: "proj_fixture" }),
+        })
+    );
+    expect(project).toContain("All projects");
+    expect(project).toContain("Loading project");
+    expect(profile).toHaveBeenCalledWith("GET");
 });

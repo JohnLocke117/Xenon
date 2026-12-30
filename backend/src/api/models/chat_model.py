@@ -35,6 +35,13 @@ def validate_storable_text(value: str) -> str:
     return value
 
 
+def validate_project_id(value: str) -> str:
+    """Require a canonical project ID in request fields."""
+    parse_resource_id("proj", value)
+    return value
+
+
+type ProjectId = Annotated[str, AfterValidator(validate_project_id)]
 type MessageId = Annotated[str, AfterValidator(validate_message_id)]
 type Title = Annotated[
     str,
@@ -70,6 +77,7 @@ class ChatCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     title: Title = "New chat"
+    project_id: ProjectId | None = None
 
 
 class ChatPatch(BaseModel):
@@ -78,14 +86,15 @@ class ChatPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: Title | None = None
     archived: bool | None = None
+    project_id: ProjectId | None = None
 
     @model_validator(mode="after")
     def require_changes(self) -> Self:
         """Reject empty updates and explicit nulls."""
         if not self.model_fields_set or any(
-            getattr(self, field) is None for field in self.model_fields_set
+            getattr(self, field) is None for field in self.model_fields_set - {"project_id"}
         ):
-            raise ValueError("Provide a title or archive state to update")
+            raise ValueError("Provide a title, archive state or project to update")
         return self
 
 
@@ -95,6 +104,7 @@ class ChatView(BaseModel):
     id: str
     title: str
     leaf_id: str | None
+    project_id: str | None = None
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime

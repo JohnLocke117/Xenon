@@ -20,6 +20,7 @@ from src.api.models.chat_model import (
     ChatView,
     MessageId,
     MessagePage,
+    ProjectId,
     RunSubmission,
     RunView,
     SearchPage,
@@ -116,7 +117,12 @@ def create_chat(
     body: ChatCreate, response: Response, principal: ChatPrincipal, db: ChatSession
 ) -> ChatView:
     """Create an owned chat and return its metadata."""
-    result = chats.create_chat(db, principal.user_id, body.title)
+    result = chats.create_chat(
+        db,
+        principal.user_id,
+        body.title,
+        parse_resource_id("proj", body.project_id) if body.project_id else None,
+    )
     db.commit()
     response.headers["Location"] = f"/api/v1/chats/{result.id}"
     return chat_headers(response, result)
@@ -130,10 +136,18 @@ def list_chats(
     archive: Literal["active", "archived", "all"] = "active",
     cursor: Cursor = None,
     limit: PageSize = 30,
+    project_id: ProjectId | None = None,
 ) -> ChatPage:
     """List chats owned by the current principal."""
     response.headers["Cache-Control"] = "no-store"
-    return chats.list_chats(db, principal.user_id, archive, cursor, limit)
+    return chats.list_chats(
+        db,
+        principal.user_id,
+        archive,
+        cursor,
+        limit,
+        parse_resource_id("proj", project_id) if project_id else None,
+    )
 
 
 @router.get("/search")

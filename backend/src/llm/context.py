@@ -62,7 +62,18 @@ def assemble(
         remaining = max(0, window - reserve)
         input_budget = min(remaining, input_limit) if input_limit is not None else remaining
 
-    instructions = configuration.system_instructions
+    account = configuration.system_instructions
+    project = configuration.project_instructions
+    instructions = account
+    sources = ["account"] if account is not None else []
+    if project is not None:
+        sources.append("project")
+        instructions = (
+            "Follow project instructions where they conflict with account defaults."
+            f"\n\nAccount defaults:\n{account}\n\nProject instructions:\n{project}"
+            if account is not None
+            else project
+        )
     current, *history = path
     required = REQUEST_FRAMING_TOKENS + estimate_message_tokens(current.text)
     if instructions is not None:
@@ -135,7 +146,8 @@ def assemble(
             "model_output_limit_tokens": output_limit,
             "fallback_input_limit": window is None,
             "fallback_output_limit": output_limit is None,
-            "instruction_sources": ["account"] if instructions is not None else [],
+            "instruction_sources": sources,
+            "project_id": configuration.project_id,
             "scanned_messages": len(path),
             "excluded_messages": dict(excluded),
             "character_capped_message_ids": [

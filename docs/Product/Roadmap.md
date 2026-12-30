@@ -220,7 +220,8 @@ The core chat workflow includes streaming, editing, regeneration, and branch swi
 - [x] Search titles and saved message text in PostgreSQL, with snippets and an option to include archived chats.
 - [x] Jump to matching messages in read-only branch previews, with an explicit action to continue on that branch.
 - [x] Bound search and preview work with candidate, page, concurrency, and database limits. Verify indexed search and broad-query handling on synthetic data.
-- [ ] Folders, tags and collections (A-P2).
+- [x] Personal project CRUD, project chat navigation, moving chats between project and personal scope, and project instructions (A-P2).
+- [ ] Evaluate additional organization through folders, tags or collections (A-P2).
 - [ ] File and image attachments (A-P3).
 - [x] Account custom instructions delivered as system instructions for dashboard and API runs (A-P1).
 - [ ] Side-by-side model comparison (A-P6).
@@ -254,7 +255,7 @@ The existing A.1–A.5 checklist records product capabilities. Use these passes 
 | Pass | Status | Scope |
 | --- | --- | --- |
 | A-P1 — Context engine | Complete | Normalize requests and account system instructions, reserve output, fit recent turns, and record redacted estimates and selection. See the [Context Engine plan](Context-Engine-Plan.md). |
-| A-P2 — Projects and organization | Next | Add personal projects, navigation, project settings and instructions with documented precedence. Move conversations between scopes while retaining ownership, branches and run history. Choose folders, tags or collections based on actual organization needs. Allow future project files, notes, memory, research and artifacts. |
+| A-P2 — Projects and organization | In progress | Personal projects, navigation, conversation moves and project instructions are implemented. Evaluate folders, tags or collections based on actual organization needs. Project files, notes, memory, research and artifacts build on this scope in later passes. |
 | A-P3 — File infrastructure and attachments | Planned | Add typed owned file resources, metadata, a pluggable binary store and upload/download/list/delete workflows. Define validation, limits, access, preview and orphan cleanup. Add stable file and image parts, project files and capability-aware adapters. Choose storage against Halo capacity and backup constraints. Defer broad extraction and indexing to B/C. |
 | A-P4 — Model interoperability | In progress. OpenRouter, mock and account-level configuration are complete. | Add practical direct cloud and local endpoints with encrypted BYOK. Normalize capabilities, parts, stream events, finish reasons, errors, usage and costs. Make unsupported capabilities visible, test provider contracts and evaluate per-chat defaults and overrides. Display provider-exposed reasoning summaries or supported response content where available. |
 | A-P5 — Developer experience and usage | In progress. Run settings, selected message IDs and metrics are persisted. | Add run and context inspection, filterable request history, time to first token and throughput where measurable, model/project usage, budgets and alerts. Label missing or estimated usage and cost. Add redacted diagnostics, permission checks, lightweight tracing and evaluation fixtures. |
