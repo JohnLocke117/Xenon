@@ -31,7 +31,7 @@ import {
 } from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
 import { ChatMenu, type ChatAction } from "./chat-management";
-import { useDraft } from "./drafts";
+import { useDraft, type Submission, type Turn } from "./drafts";
 import { useModelPicker } from "./active-llm";
 import { MessageActions } from "./message-actions";
 import {
@@ -59,13 +59,6 @@ function resizeComposer(input: HTMLTextAreaElement) {
     input.style.height = "0px";
     input.style.height = input.scrollHeight + "px";
 }
-
-type Turn =
-    | { operation: "send"; text: string }
-    | { operation: "edit"; target: string; text: string }
-    | { operation: "regenerate"; target: string };
-
-type Submission = Turn & { key: string; leaf: string | null };
 
 function submissionBody(submission: Submission) {
     const path = { expected_leaf_id: submission.leaf };
@@ -226,7 +219,8 @@ export function Conversation({
     reportError,
 }: Props) {
     const [history, setHistory] = useState<ChatHistory>(EMPTY_HISTORY);
-    const { draft, setDraft, promote } = useDraft(chatId);
+    const { draft, setDraft, promote, retry, setRetry, remember } =
+        useDraft(chatId);
     const [notice, setNotice] = useState("");
     const [sending, setSending] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
@@ -235,8 +229,11 @@ export function Conversation({
     const [messageEdit, setMessageEdit] = useState<{
         id: string;
         text: string;
-    } | null>(null);
-    const [retry, setRetry] = useState<Submission | null>(null);
+    } | null>(() =>
+        retry?.operation === "edit"
+            ? { id: retry.target, text: retry.text }
+            : null
+    );
     const controller = useRef<AbortController | null>(null);
     const conversationArea = useRef<HTMLElement>(null);
     const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -418,6 +415,8 @@ export function Conversation({
                 onChatCreated(created);
             }
 
+            // A route change can abort our reader after the server has committed.
+            remember(targetId, submission);
             const response = await chatFetch("/" + targetId + "/runs", {
                 method: "POST",
                 headers: {
@@ -432,8 +431,8 @@ export function Conversation({
                     .get("content-type")
                     ?.includes("application/json")
             ) {
-                setRetry(null);
                 accepted = readRun(await response.json());
+                setRetry(null, targetId);
                 if (submission.operation === "send") setDraft("", targetId);
                 if (submission.operation === "edit") setMessageEdit(null);
                 await load(targetId, requestController.signal, branch);
@@ -444,7 +443,7 @@ export function Conversation({
                 throw new Error("The response stream was missing.");
             for await (const event of readChatEvents(response.body)) {
                 if (event.type === "accepted") {
-                    setRetry(null);
+                    setRetry(null, targetId);
                     accepted = event.run;
                     const run = event.run;
                     if (submission.operation === "send") setDraft("", targetId);
@@ -494,7 +493,6 @@ export function Conversation({
             if (requestController.signal.aborted) return;
             setNotice(reportError(error));
             if (!accepted) {
-                setRetry(null);
                 setHistory((current) => ({
                     ...current,
                     items: current.items.filter(
@@ -505,9 +503,10 @@ export function Conversation({
                     targetId &&
                     (!(error instanceof ChatHttpError) || error.status >= 500)
                 ) {
-                    setRetry(submission);
+                    setRetry(submission, targetId);
                     return;
                 }
+                setRetry(null, targetId);
             }
             if (
                 targetId &&
@@ -529,7 +528,13 @@ export function Conversation({
     }
 
     async function switchVersion(version: string) {
-        if (!chatId || !history.leaf_id || controller.current || activeRunId)
+        if (
+            !chatId ||
+            !history.leaf_id ||
+            controller.current ||
+            activeRunId ||
+            retry
+        )
             return;
         const request = new AbortController();
         controller.current = request;
@@ -796,9 +801,18 @@ export function Conversation({
 
                                                         appearance="quiet"
                                                         disabled={sending}
-                                                        onClick={() =>
-                                                            setMessageEdit(null)
-                                                        }
+                                                        onClick={() => {
+                                                            setMessageEdit(
+                                                                null
+                                                            );
+                                                            if (
+                                                                retry?.operation ===
+                                                                "edit"
+                                                            ) {
+                                                                setRetry(null);
+                                                                setNotice("");
+                                                            }
+                                                        }}
                                                     >
                                                         Cancel
                                                     </Button>
@@ -970,6 +984,7 @@ export function Conversation({
                                                         aria-label="Previous version"
                                                         disabled={
                                                             interactionBusy ||
+                                                            !!retry ||
                                                             !message.versions
                                                                 .previous_id
                                                         }
@@ -1000,6 +1015,7 @@ export function Conversation({
                                                         aria-label="Next version"
                                                         disabled={
                                                             interactionBusy ||
+                                                            !!retry ||
                                                             !message.versions
                                                                 .next_id
                                                         }
@@ -1190,7 +1206,11 @@ export function Conversation({
                                                 setNotice("");
                                             }}
                                         >
-                                            Edit draft
+                                            {retry.operation === "regenerate"
+                                                ? "Cancel retry"
+                                                : retry.operation === "edit"
+                                                  ? "Edit message"
+                                                  : "Edit draft"}
                                         </Button>
                                         <Button
                                             type="button"
@@ -1199,7 +1219,11 @@ export function Conversation({
                                                     <LoaderCircle className="motion-safe:animate-spin" />
                                                 ) : undefined
                                             }
-                                            disabled={!ready || sending}
+                                            disabled={
+                                                !ready ||
+                                                interactionBusy ||
+                                                !chat
+                                            }
                                             onClick={() => void send(retry)}
                                         >
                                             Retry send

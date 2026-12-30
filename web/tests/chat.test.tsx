@@ -10,6 +10,7 @@ import {
     within,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { DraftProvider } from "@/app/dashboard/drafts";
 import { Chat } from "@/app/dashboard/chat";
 import {
     readChatEvents,
@@ -1452,4 +1453,76 @@ test("failed searches replace stale rows and retry the same query", async () => 
     fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
     await dialog.findByText("No conversations found");
     expect(tries).toBe(2);
+});
+
+test("returning from Settings replays the original key and leaf even if history advanced", async () => {
+    const requests: RequestInit[] = [];
+    const complete: ChatRun = { ...run, status: "completed" };
+    installFetch((path, init) => {
+        if (path.endsWith("/messages") && requests.length)
+            return page([
+                message(userId, "Hello"),
+                message(assistantId, "Saved", complete),
+            ]);
+        if (path.endsWith("/runs") && init) {
+            requests.push(init);
+            return requests.length === 1
+                ? new Response(null, { status: 503 })
+                : Response.json(complete);
+        }
+    });
+    const chat = (
+        <DraftProvider>
+            <Chat initialChatId={id} />
+        </DraftProvider>
+    );
+    const view = render(chat);
+    await screen.findByRole("heading", { name: saved.title });
+    compose("Hello");
+    await screen.findByRole("button", { name: "Retry send" });
+    view.rerender(<DraftProvider>Settings</DraftProvider>);
+    view.rerender(chat);
+    await screen.findByText("Saved");
+    expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry send" }));
+    await screen.findByRole("button", { name: "Send message" });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body).toBe(requests[0].body);
+    const keys = requests.map((r) =>
+        new Headers(r.headers).get("Idempotency-Key")
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+});
+test("cancelling an unconfirmed edit discards its retry but keeps the separate composer draft", async () => {
+    installFetch((path) => {
+        if (path.endsWith("/messages"))
+            return page([message(userId, "Original")]);
+        if (path.endsWith("/runs")) return new Response(null, { status: 503 });
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByText("Original");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Xenon" }), {
+        target: { value: "Other" },
+    });
+    fireEvent.click(
+        await screen.findByRole("button", { name: "Edit message" })
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit message" }), {
+        target: { value: "Changed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and generate" }));
+    await screen.findByRole("button", { name: "Retry send" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Retry send" })).toBeNull();
+    expect(
+        screen.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).value
+    ).toBe("Other");
+    expect(
+        screen.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).disabled
+    ).toBe(false);
 });
