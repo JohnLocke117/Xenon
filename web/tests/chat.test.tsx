@@ -9,7 +9,7 @@ import {
     waitFor,
     within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { DraftProvider } from "@/app/dashboard/drafts";
 import { Chat } from "@/app/dashboard/chat";
 import {
@@ -24,8 +24,20 @@ vi.mock("streamdown", () => ({
     Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
+beforeEach(() => {
+    // Radix measures focused tooltip triggers. jsdom has no layout engine.
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+    );
+});
 afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
 });
 
@@ -570,6 +582,7 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
             name: "Message Xenon",
         }).maxLength
     ).toBe(16000);
+    expect(document.activeElement).toBe(screen.getByLabelText("Message Xenon"));
     await chooseChatAction("Project notes", "Delete");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(
@@ -1548,4 +1561,26 @@ test("cancelling an unconfirmed edit discards its retry but keeps the separate c
             name: "Message Xenon",
         }).disabled
     ).toBe(false);
+});
+
+test("returns keyboard focus to the edit action and to the draft after a failed send", async () => {
+    installFetch((path) => {
+        if (path.endsWith("/messages"))
+            return page([message(userId, "Original")]);
+        if (path.endsWith("/runs")) return new Response(null, { status: 503 });
+    });
+    render(<Chat initialChatId={id} />);
+    fireEvent.click(
+        await screen.findByRole("button", { name: "Edit message" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Edit message" })
+    );
+    compose("retry this");
+    expect(await screen.findByRole("button", { name: "Retry send" })).toBe(
+        document.activeElement
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Message Xenon"));
 });

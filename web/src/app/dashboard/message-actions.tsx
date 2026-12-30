@@ -6,12 +6,14 @@ import { IconButton, Tooltip } from "@johnlocke117/compass-ui";
 import type { ChatMessage } from "@/lib/chat-client";
 
 function ActionIcon({
+    id,
     icon: Icon,
     label,
     tooltip = label,
     disabled,
     onClick,
 }: {
+    id?: string;
     icon: LucideIcon;
     label: string;
     tooltip?: string;
@@ -21,6 +23,7 @@ function ActionIcon({
     return (
         <Tooltip label={tooltip}>
             <IconButton
+                id={id}
                 appearance="quiet"
                 aria-label={label}
                 disabled={disabled}
@@ -34,12 +37,14 @@ function ActionIcon({
 export function MessageActions({
     message,
     readOnly,
+    modelHint,
     busy,
     onEdit,
     onRegenerate,
 }: {
     message: ChatMessage;
     readOnly: boolean;
+    modelHint?: string;
     busy: boolean;
     onEdit: (text: string) => void;
     onRegenerate: () => void;
@@ -77,14 +82,17 @@ export function MessageActions({
             {!readOnly &&
                 (authored ? (
                     <ActionIcon
+                        id={"edit-" + message.id}
                         icon={Pencil}
                         label="Edit message"
-                        tooltip="Edit"
+                        tooltip={modelHint ?? "Edit"}
                         disabled={busy || message.id.startsWith("pending-")}
                         onClick={() => onEdit(text)}
                     />
                 ) : (
                     <ActionIcon
+                        id={"regenerate-" + message.id}
+                        tooltip={modelHint}
                         icon={RotateCcw}
                         label="Regenerate"
                         disabled={busy}

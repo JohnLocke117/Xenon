@@ -22,7 +22,14 @@ export function ExpiredNotice() {
                     aria-label="Dismiss session notice"
                     icon={<X />}
                     appearance="quiet"
-                    onClick={() => setDismissed(true)}
+                    onClick={() => {
+                        setDismissed(true);
+                        document
+                            .querySelector<HTMLButtonElement>(
+                                "#keycloak-entry button[type=submit]"
+                            )
+                            ?.focus();
+                    }}
                 />
             </div>
         </div>

@@ -242,6 +242,8 @@ export function Conversation({
     const conversationArea = useRef<HTMLElement>(null);
     const composerInput = useRef<HTMLTextAreaElement>(null);
     const messageEditor = useRef<HTMLTextAreaElement>(null);
+    const pendingFocus = useRef<string | null>(null);
+    const wasArchived = useRef(archived);
     const versionFocus = useRef<string | null>(null);
     const transcript = useRef<HTMLDivElement>(null);
     const followTranscript = useRef(false);
@@ -498,6 +500,10 @@ export function Conversation({
             if (requestController.signal.aborted) return;
             setNotice(reportError(error));
             if (!accepted) {
+                pendingFocus.current =
+                    submission.operation === "edit"
+                        ? "message-editor"
+                        : "chat-composer";
                 setHistory((current) => ({
                     ...current,
                     items: current.items.filter(
@@ -508,6 +514,7 @@ export function Conversation({
                     targetId &&
                     (!(error instanceof ChatHttpError) || error.status >= 500)
                 ) {
+                    pendingFocus.current = "retry-send";
                     setRetry(submission, targetId);
                     return;
                 }
@@ -658,6 +665,32 @@ export function Conversation({
         switching: switchingModel,
         onSwitchingChange: setSwitchingModel,
     });
+    const modelHint =
+        setup === "connect"
+            ? "Connect a model to send, edit or regenerate messages."
+            : setup === "choose"
+              ? "Choose a model to send messages."
+              : undefined;
+
+    useLayoutEffect(() => {
+        if (wasArchived.current && !archived)
+            pendingFocus.current = retry ? "retry-send" : "chat-composer";
+        wasArchived.current = archived;
+        const id = pendingFocus.current;
+        if (!id || sending || managing) return;
+        pendingFocus.current = null;
+        // A network failure must not take focus from another interaction.
+        if (
+            document.querySelector('[role="dialog"]') ||
+            (document.activeElement !== document.body &&
+                !conversationArea.current?.contains(document.activeElement))
+        )
+            return;
+        const target = document.getElementById(id);
+        if (target && !target.matches(":disabled")) target.focus();
+        else conversationArea.current?.focus();
+    }, [archived, sending, managing, retry, editingMessageId]);
+
     const recovery =
         activeRun?.status === "failed" || activeRun?.status === "interrupted";
     const statusText =
@@ -784,6 +817,7 @@ export function Conversation({
                                                 <TextArea
                                                     autoGrow
                                                     hideLabel
+                                                    id="message-editor"
                                                     ref={messageEditor}
                                                     label="Edit message"
                                                     appearance="embedded"
@@ -807,6 +841,9 @@ export function Conversation({
                                                         appearance="quiet"
                                                         disabled={sending}
                                                         onClick={() => {
+                                                            pendingFocus.current =
+                                                                "edit-" +
+                                                                message.id;
                                                             setMessageEdit(
                                                                 null
                                                             );
@@ -943,6 +980,7 @@ export function Conversation({
                                         {messageEdit?.id !== message.id &&
                                             !isActive(message.run) && (
                                                 <MessageActions
+                                                    modelHint={modelHint}
                                                     message={message}
                                                     readOnly={
                                                         !chat ||
@@ -1207,6 +1245,14 @@ export function Conversation({
                                             appearance="secondary"
                                             disabled={sending}
                                             onClick={() => {
+                                                pendingFocus.current =
+                                                    retry.operation === "edit"
+                                                        ? "message-editor"
+                                                        : retry.operation ===
+                                                            "regenerate"
+                                                          ? "regenerate-" +
+                                                            retry.target
+                                                          : "chat-composer";
                                                 setRetry(null);
                                                 setNotice("");
                                             }}
@@ -1219,6 +1265,7 @@ export function Conversation({
                                         </Button>
                                         <Button
                                             type="button"
+                                            id="retry-send"
                                             leadingIcon={
                                                 sending ? (
                                                     <LoaderCircle className="motion-safe:animate-spin" />
@@ -1246,14 +1293,21 @@ export function Conversation({
                                             interactionBusy
                                         }
                                         aria-label="Send message"
+                                        aria-describedby={
+                                            modelHint ? "model-hint" : undefined
+                                        }
                                     />
                                 )}
                             </div>
                         </form>
                     )}
-                    {setup === "choose" && (
-                        <p className="mt-3 text-center text-sm text-muted-foreground">
-                            Choose a model to send messages.
+                    {modelHint && (!empty || setup === "choose") && (
+                        <p
+                            id="model-hint"
+                            role="status"
+                            className="mt-3 text-center text-sm text-muted-foreground"
+                        >
+                            {modelHint}
                         </p>
                     )}
                     {empty && notice && !retry && (
