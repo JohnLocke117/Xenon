@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, EmptyState, Card } from "@johnlocke117/compass-ui";
-import { Plus } from "lucide-react";
+import { Plus, Box } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -158,7 +158,44 @@ export function LLMConfigurations() {
     }
 
     return (
-        <div id="llm-configurations" className="space-y-4">
+        <div id="llm-configurations" className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <h1 className="font-editorial text-4xl sm:text-[40px]">
+                    Model configurations
+                </h1>
+                <p className="order-1 w-full text-muted-foreground">
+                    The active model applies to future messages across your
+                    account.
+                </p>
+                {configs?.length === 0 && (
+                    <EmptyState
+                        className="order-2 mt-20 w-full"
+                        layout="onboarding"
+                        icon={<Box />}
+                        heading="Connect your first model"
+                    >
+                        Choose a model, then save and activate your
+                        configuration.
+                    </EmptyState>
+                )}
+                <Button
+                    ref={addCard}
+                    leadingIcon={<Plus />}
+                    aria-haspopup="dialog"
+                    className={
+                        configs?.length === 0 ? "order-3 mx-auto" : undefined
+                    }
+                    disabled={busy || !providers.length}
+                    onClick={(event) =>
+                        setEditor({
+                            configuration: null,
+                            opener: event.currentTarget,
+                        })
+                    }
+                >
+                    Add configuration
+                </Button>
+            </div>
             {error && (
                 <p role="alert" className="text-sm text-destructive">
                     {error}
@@ -179,32 +216,8 @@ export function LLMConfigurations() {
                     Loading configurations…
                 </p>
             )}
-            {configs?.length === 0 && (
-                <EmptyState
-                    layout="onboarding"
-                    heading="No saved configurations."
-                />
-            )}
-            <ul role="list" className="grid gap-6">
-                <li className="min-w-0">
-                    <Button
-                        ref={addCard}
-                        type="button"
-                        appearance="secondary"
-                        aria-haspopup="dialog"
-                        className="ms-auto"
-                        disabled={busy || !providers.length}
-                        onClick={(event) =>
-                            setEditor({
-                                configuration: null,
-                                opener: event.currentTarget,
-                            })
-                        }
-                    >
-                        <Plus aria-hidden="true" className="size-6" />
-                        Add New Configuration
-                    </Button>
-                </li>
+            <ul className="grid gap-6 pt-6">
+                {" "}
                 {configs?.map((item) => {
                     const selected = active?.configuration?.id === item.id;
                     return (
@@ -217,28 +230,15 @@ export function LLMConfigurations() {
                                         ? { tone: "success", label: "Active" }
                                         : undefined
                                 }
-                                className="relative"
+                                className="model-card"
                             >
-                                <button
-                                    type="button"
-                                    aria-label={`Edit ${item.name}`}
-                                    aria-haspopup="dialog"
-                                    className="absolute inset-0 z-10 cursor-pointer rounded-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
-                                    disabled={busy}
-                                    onClick={(event) =>
-                                        setEditor({
-                                            configuration: item,
-                                            opener: event.currentTarget,
-                                        })
-                                    }
-                                />
-                                <div className="space-y-2">
+                                <div className="w-full space-y-1">
                                     <div className="absolute top-4 end-4">
                                         <ConfigurationDeleteButton
                                             name={item.name}
                                             active={selected}
                                             disabled={busy}
-                                            className="relative z-20"
+
                                             onClick={(event) =>
                                                 setAction({
                                                     kind: "delete",
@@ -252,7 +252,7 @@ export function LLMConfigurations() {
                                         <span className="block font-medium">
                                             {providerName[item.provider]}
                                         </span>
-                                        <span className="block wrap-anywhere">
+                                        <span className="block font-mono wrap-anywhere">
                                             {item.model}
                                         </span>
                                     </p>
@@ -279,12 +279,43 @@ export function LLMConfigurations() {
                                         )}
                                     </div>
                                 </div>
-                                <div className="mt-auto border-t pt-3">
+                                <div className="flex w-full flex-wrap gap-2">
                                     <Button
-                                        type="button"
-                                        size="sm"
                                         appearance="secondary"
-                                        className="relative z-20 w-full disabled:pointer-events-auto"
+                                        aria-label={`Edit ${item.name}`}
+                                        aria-haspopup="dialog"
+                                        disabled={busy}
+                                        onClick={(event) =>
+                                            setEditor({
+                                                configuration: item,
+                                                opener: event.currentTarget,
+                                            })
+                                        }
+                                    >
+                                        Edit
+                                    </Button>
+                                    {item.has_credential && (
+                                        <Button
+                                            appearance="quiet"
+                                            aria-label={`Replace API key for ${item.name}`}
+                                            aria-haspopup="dialog"
+                                            disabled={busy}
+                                            onClick={(event) =>
+                                                setAction({
+                                                    kind: "replace",
+                                                    configuration: item,
+                                                    opener: event.currentTarget,
+                                                })
+                                            }
+                                        >
+                                            Replace API key
+                                        </Button>
+                                    )}
+                                    <Button
+                                        appearance={
+                                            selected ? "secondary" : "primary"
+                                        }
+                                        className="ms-auto"
                                         disabled={
                                             busy || blocked || active === null
                                         }

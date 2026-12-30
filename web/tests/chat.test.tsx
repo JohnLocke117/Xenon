@@ -749,11 +749,14 @@ test("opens the profile logout menu and returns keyboard focus on Escape", async
     const profile = screen.getByRole("button", { name: "User profile: Alice" });
     expect(profile.textContent).toBe("Alice");
     fireEvent.keyDown(profile, { key: "ArrowDown" });
-    const logout = await screen.findByRole("menuitem", { name: "Log out" });
+    const logout = await screen.findByRole("menuitem", { name: "Sign out" });
+    const settings = screen.getByRole("menuitem", { name: "Settings" });
+    await waitFor(() => expect(document.activeElement).toBe(settings));
+    fireEvent.keyDown(settings, { key: "ArrowDown" });
     await waitFor(() => expect(document.activeElement).toBe(logout));
     expect(document.activeElement).toBe(logout);
     fireEvent.keyDown(logout, { key: "Escape" });
-    expect(screen.queryByRole("menuitem", { name: "Log out" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(profile));
 });
 

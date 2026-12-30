@@ -2,7 +2,7 @@
 
 import { CircleUserRound, Cpu, KeyRound } from "lucide-react";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { NavigationItem } from "@johnlocke117/compass-ui";
 import {
@@ -14,42 +14,15 @@ import {
 } from "../workspace-sidebar";
 import { settingsPaths } from "./paths";
 
-const sections = [
+const pages = [
+    { href: settingsPaths.general, label: "Account", icon: CircleUserRound },
+    { href: settingsPaths.models, label: "Model configurations", icon: Cpu },
     {
-        id: "settings-general",
-        title: "General",
-        pages: [
-            {
-                href: settingsPaths.general,
-                label: "Account",
-                icon: CircleUserRound,
-            },
-        ],
-    },
-    {
-        id: "settings-ai",
-        title: "AI",
-        pages: [
-            {
-                href: settingsPaths.models,
-                label: "LLM Configurations",
-                icon: Cpu,
-            },
-        ],
-    },
-    {
-        id: "settings-developer",
-        title: "Developer",
-        pages: [
-            {
-                href: settingsPaths.pats,
-                label: "Personal Access Tokens",
-                icon: KeyRound,
-            },
-        ],
+        href: settingsPaths.pats,
+        label: "Personal access tokens",
+        icon: KeyRound,
     },
 ];
-
 export function SettingsWorkspace({
     profileName,
     children,
@@ -57,6 +30,7 @@ export function SettingsWorkspace({
     profileName: string;
     children: ReactNode;
 }) {
+    const router = useRouter();
     const pathname = usePathname();
     const desktop = useDesktopWorkspace();
     const [sidebarExpanded, setSidebarExpanded] = useState(true);
@@ -79,41 +53,42 @@ export function SettingsWorkspace({
                     id="settings-destinations"
                     className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain px-[9px] py-3"
                 >
-                    {sections.map(({ id, title, pages }) => (
-                        <section
-                            key={id}
-                            aria-labelledby={id}
-                            className="border-t pt-3 first:border-t-0 first:pt-0"
-                        >
-                            <h2
-                                id={id}
-                                className={
-                                    expanded
-                                        ? "mb-1 truncate px-3 text-xs font-semibold text-muted-foreground"
-                                        : "sr-only"
-                                }
-                            >
-                                {title}
-                            </h2>
-                            <ul className="grid grid-cols-1 gap-1">
-                                {pages.map(({ href, label, icon: Icon }) => (
-                                    <li key={href}>
-                                        <NavigationItem
-                                            aria-label={label}
-                                            href={href}
-                                            current={pathname === href}
-                                            label={label}
-                                            icon={<Icon />}
-                                            layout={
-                                                expanded ? "standard" : "rail"
-                                            }
-                                            onClick={() => setDrawerOpen(false)}
-                                        />
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                    ))}
+                    <h2
+                        className={
+                            expanded
+                                ? "px-3 pt-4 pb-5 font-editorial text-[32px]"
+                                : "sr-only"
+                        }
+                    >
+                        Settings
+                    </h2>
+                    <ul className="grid gap-2">
+                        {pages.map(({ href, label, icon: Icon }) => (
+                            <li key={href}>
+                                <NavigationItem
+                                    aria-label={label}
+                                    href={href}
+                                    current={pathname === href}
+                                    label={label}
+                                    icon={<Icon />}
+                                    layout={expanded ? "standard" : "rail"}
+                                    onClick={(event) => {
+                                        if (
+                                            event.metaKey ||
+                                            event.ctrlKey ||
+                                            event.altKey ||
+                                            event.shiftKey ||
+                                            event.button !== 0
+                                        )
+                                            return;
+                                        event.preventDefault();
+                                        setDrawerOpen(false);
+                                        router.push(href);
+                                    }}
+                                />
+                            </li>
+                        ))}
+                    </ul>
                 </div>
             </WorkspaceSidebar>
             <main className={workspacePanelClassName}>
@@ -127,7 +102,7 @@ export function SettingsWorkspace({
                     key={pathname}
                     className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
                 >
-                    <div className="mx-auto w-full max-w-[864px] px-4 pt-16 pb-8 md:px-8 md:py-20">
+                    <div className="mx-auto w-full max-w-[864px] px-4 pt-16 pb-8 md:px-8 md:pt-[88px] md:pb-16">
                         {children}
                     </div>
                 </div>

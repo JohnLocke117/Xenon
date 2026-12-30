@@ -117,3 +117,24 @@ button.search-result > span {
         min-height: 300px;
     }
 }
+
+article.model-card {
+    position: relative;
+    min-height: 192px;
+    padding: 24px;
+    gap: 10px;
+}
+.model-card > span:first-child {
+    justify-content: start;
+    padding-inline-end: 44px;
+}
+.model-editor {
+    --dialog-width: 888px;
+    --dialog-height: 852px;
+}
+.account-removal {
+    --dialog-height: 368px;
+}
+.token-reveal {
+    --dialog-height: 344px;
+}

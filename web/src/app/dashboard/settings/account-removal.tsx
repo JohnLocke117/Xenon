@@ -13,12 +13,13 @@ export function AccountRemoval({
                 </Button>
             </Dialog.Trigger>
             <Dialog.Content
+                className="x-dialog account-removal"
                 confirmation
                 heading="Delete account?"
-                description="This permanently removes your Xenon and Keycloak accounts."
+                description="Your Xenon and Keycloak accounts will be permanently removed. This can’t be undone."
             >
                 <form
-                    className="mt-4 flex max-w-lg flex-col items-start gap-3"
+                    className="flex flex-1 flex-col justify-between gap-4"
                     action={removeAction}
                 >
                     <TextField
@@ -28,7 +29,7 @@ export function AccountRemoval({
                         pattern="DELETE"
                         autoComplete="off"
                     />
-                    <div className="flex flex-wrap gap-3">
+                    <div className="flex flex-wrap justify-end gap-3">
                         <Dialog.Close>
                             <Button appearance="quiet">Cancel</Button>
                         </Dialog.Close>

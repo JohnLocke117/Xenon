@@ -7,12 +7,15 @@ export default function TokenPageError({ retry }: { retry: () => void }) {
             <h1 className="mb-10 font-editorial text-4xl sm:text-[40px]">
                 Personal Access Tokens
             </h1>
+            <p className="mb-8">
+                Create and manage tokens for direct API access.
+            </p>
             <Alert
                 tone="error"
-                heading="Could not load personal access tokens"
+                heading="Couldn’t load your tokens"
                 action={{ label: "Try again", onClick: retry }}
             >
-                Try loading your tokens again.
+                Try again to see the latest token status.
             </Alert>
         </>
     );

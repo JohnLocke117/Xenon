@@ -43,7 +43,7 @@ test("dashboard presents a chat composer and navigation to settings", async () =
     expect(page).toContain("Message Xenon");
     expect(page).toContain('aria-label="User profile: Alice"');
     expect(page).toContain('aria-label="Send message"');
-    expect(page).toContain('href="/dashboard/settings"');
+    expect(page).toContain('aria-haspopup="menu"');
     expect(page).toContain('disabled=""');
     const layout = renderToStaticMarkup(
         <DashboardLayout>
@@ -68,15 +68,14 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     expect(content).toContain("alice@example.invalid");
     expect(content).toContain("Permanently delete my account");
     expect(content).not.toContain("Create token");
-    expect(content).not.toContain("Add New Configuration");
+    expect(content).not.toContain("Add configuration");
 
     const shell = renderToStaticMarkup(
         await SettingsLayout({ children: general })
     );
     expect(shell).toContain('aria-label="Settings"');
-    expect(shell).toContain('aria-labelledby="settings-general"');
-    expect(shell).toContain('aria-labelledby="settings-ai"');
-    expect(shell).toContain('aria-labelledby="settings-developer"');
+    expect(shell).toContain('aria-label="Model configurations"');
+    expect(shell).toContain('aria-label="Personal access tokens"');
     expect(shell).toContain('aria-label="Account"');
     expect(shell).toContain('aria-label="Exit Settings"');
     expect(shell).toContain('aria-label="User profile: Alice"');
@@ -86,8 +85,8 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     expect(shell).toContain('aria-current="page"');
 
     const models = renderToStaticMarkup(await LLMConfigurationsPage());
-    expect(models).toContain("LLM Configurations");
-    expect(models).toContain("Add New Configuration");
+    expect(models).toContain("Model configurations");
+    expect(models).toContain("Add configuration");
     expect(vi.mocked(loadPATPage)).not.toHaveBeenCalled();
 });
 

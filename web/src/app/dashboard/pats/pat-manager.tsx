@@ -1,8 +1,14 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Button, TextField, Select } from "@johnlocke117/compass-ui";
+import {
+    Button,
+    TextField,
+    Select,
+    Dialog,
+    Status,
+} from "@johnlocke117/compass-ui";
 
 export type PATMetadata = {
     token_id: string;
@@ -22,6 +28,13 @@ export function PATManager({
     tokens: PATMetadata[];
     now: number;
 }) {
+    const tokenField = useRef<HTMLInputElement>(null);
+    const submitter = useRef<HTMLButtonElement>(null);
+    function dismissToken() {
+        setToken("");
+        setMessage("");
+        requestAnimationFrame(() => submitter.current?.focus());
+    }
     const router = useRouter();
     const [updating, startTransition] = useTransition();
     const [busy, setBusy] = useState(false);
@@ -111,6 +124,7 @@ export function PATManager({
                     }))}
                 />
                 <Button
+                    ref={submitter}
                     type="submit"
                     className="shrink-0"
                     disabled={busy || updating || !!token}
@@ -119,46 +133,50 @@ export function PATManager({
                 </Button>
             </form>
             {token && (
-                <section
-                    aria-label="New token"
-                    className="mt-5 space-y-3 rounded-surface border p-4 text-sm"
+                <Dialog.Root
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) dismissToken();
+                    }}
                 >
-                    <p>Copy your token now. You can view it only once.</p>
-                    <TextField
-                        label="New personal access token"
-                        readOnly
-                        value={token}
-                        onFocus={(event) => event.currentTarget.select()}
-                    />
-                    <Button
-                        type="button"
-                        appearance="secondary"
-                        onClick={() => void copy()}
+                    <Dialog.Content
+                        className="x-dialog token-reveal"
+                        confirmation
+                        heading="Copy your token"
+                        description="Keep it somewhere safe. You won’t see it again."
+                        initialFocusRef={tokenField}
                     >
-                        Copy token
-                    </Button>
-                    <Button
-                        type="button"
-                        appearance="quiet"
-                        onClick={() => {
-                            setToken("");
-                            setMessage("");
-                        }}
-                    >
-                        Done
-                    </Button>
-                </section>
+                        <TextField
+                            ref={tokenField}
+                            label="New personal access token"
+                            readOnly
+                            value={token}
+                            onFocus={(event) => event.currentTarget.select()}
+                        />
+                        {message && <p role="status">{message}</p>}
+                        <div className="mt-auto flex flex-wrap justify-end gap-3">
+                            <Button
+                                appearance="secondary"
+                                onClick={() => void copy()}
+                            >
+                                Copy token
+                            </Button>
+                            <Button onClick={dismissToken}>Done</Button>
+                        </div>
+                    </Dialog.Content>
+                </Dialog.Root>
             )}
             {error && (
                 <p role="alert" className="mt-3 text-sm text-destructive">
                     {error}
                 </p>
             )}
-            {message && (
+            {message && !token && (
                 <p role="status" className="mt-3 text-sm text-muted-foreground">
                     {message}
                 </p>
             )}
+            <h2 className="mt-14 font-editorial text-[28px]">Your tokens</h2>
             {tokens.length === 0 ? (
                 <p className="mt-5 text-sm text-muted-foreground">
                     You haven’t created any tokens yet.
@@ -178,14 +196,24 @@ export function PATManager({
                                     {entry.name}
                                 </p>
                                 <p className="text-muted-foreground">
-                                    <span>
+                                    <Status
+                                        tone={
+                                            entry.revoked_at
+                                                ? "neutral"
+                                                : Date.parse(
+                                                        entry.expires_at
+                                                    ) <= now
+                                                  ? "warning"
+                                                  : "success"
+                                        }
+                                    >
                                         {entry.revoked_at
                                             ? "Revoked"
                                             : Date.parse(entry.expires_at) <=
                                                 now
                                               ? "Expired"
                                               : "Active"}
-                                    </span>
+                                    </Status>
                                     {" · Expires "}
                                     <time
                                         className="whitespace-nowrap"

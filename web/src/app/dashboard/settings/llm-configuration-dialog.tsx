@@ -183,33 +183,38 @@ export function ConfigurationDialog({
 
     return (
         <Modal
+            className="model-editor"
             title={existing ? "Edit configuration" : "Create configuration"}
             opener={opener}
             initialFocus={nameInput}
             busy={pending !== null}
             headerAction={
                 existing && (
-                    <ConfigurationDeleteButton
-                        name={existing.name}
-                        active={active}
-                        disabled={pending !== null}
-                        onClick={(event) =>
-                            onAction({
-                                kind: "delete",
-                                configuration: existing,
-                                opener: event.currentTarget,
-                            })
-                        }
-                    />
+                    <div className="flex items-center justify-end gap-3 text-sm text-muted-foreground">
+                        {active &&
+                            "Deactivate this configuration before deleting it."}
+                        <ConfigurationDeleteButton
+                            name={existing.name}
+                            active={active}
+                            disabled={pending !== null}
+                            onClick={(event) =>
+                                onAction({
+                                    kind: "delete",
+                                    configuration: existing,
+                                    opener: event.currentTarget,
+                                })
+                            }
+                        />
+                    </div>
                 )
             }
             onDismiss={onDismiss}
         >
-            <form className="flex min-h-0 flex-col" onSubmit={submit}>
+            <form className="flex flex-1 flex-col" onSubmit={submit}>
                 <div className="min-h-0 overflow-y-auto overscroll-contain">
                     <fieldset
                         disabled={pending !== null}
-                        className="grid min-w-0 gap-4 px-4 py-5 sm:px-6"
+                        className="grid min-w-0 gap-5 py-1"
                     >
                         <div className="grid gap-4 sm:grid-cols-2">
                             <TextField
@@ -386,7 +391,7 @@ export function ConfigurationDialog({
                         )}
                     </div>
                 )}
-                <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-4 sm:px-6">
+                <footer className="mt-auto flex flex-wrap items-center gap-2 border-t pt-5">
                     <Button
                         type="button"
                         appearance="secondary"

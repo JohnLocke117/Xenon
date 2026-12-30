@@ -1,3 +1,4 @@
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { DoorOpen, LogOut, Settings, ChevronsUpDown } from "lucide-react";
 import { DropdownMenu } from "@johnlocke117/compass-ui";
@@ -12,6 +13,7 @@ export function SidebarAccount({
     profileName: string;
     destination: "chat" | "settings";
 }) {
+    const router = useRouter();
     const name = profileName.trim() || "Account";
     const exitSettings = destination === "chat";
     const shortcutLabel = exitSettings ? "Exit Settings" : "Settings";
@@ -42,7 +44,7 @@ export function SidebarAccount({
                         />
                         {expanded && (
                             <>
-                                <span className="truncate">{name}</span>
+                                <span className="me-auto truncate">{name}</span>
                                 <ChevronsUpDown size={16} />
                             </>
                         )}
@@ -50,8 +52,20 @@ export function SidebarAccount({
                 }
                 commands={[
                     {
+                        id: "workspace",
+                        label: shortcutLabel,
+                        icon: <ShortcutIcon />,
+                        onSelect: () =>
+                            router.push(
+                                exitSettings
+                                    ? "/dashboard"
+                                    : settingsPaths.general
+                            ),
+                    },
+                    {
                         id: "logout",
-                        label: "Log out",
+                        label: "Sign out",
+                        separatorBefore: true,
                         icon: <LogOut />,
                         onSelect: () => {
                             const form = document.getElementById("logout");
@@ -61,14 +75,16 @@ export function SidebarAccount({
                     },
                 ]}
             />
-            <Link
-                href={exitSettings ? "/dashboard" : settingsPaths.general}
-                aria-label={shortcutLabel}
-                title={shortcutLabel}
-                className="grid size-10 place-items-center hover:bg-accent"
-            >
-                <ShortcutIcon size={18} />
-            </Link>
+            {!expanded && !exitSettings && (
+                <Link
+                    href={exitSettings ? "/dashboard" : settingsPaths.general}
+                    aria-label={shortcutLabel}
+                    title={shortcutLabel}
+                    className="grid size-10 place-items-center hover:bg-accent"
+                >
+                    <ShortcutIcon size={18} />
+                </Link>
+            )}
         </footer>
     );
 }

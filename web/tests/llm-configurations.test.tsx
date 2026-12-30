@@ -68,13 +68,13 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
         expect(
             (
                 screen.getByRole("button", {
-                    name: "Add New Configuration",
+                    name: "Add configuration",
                 }) as HTMLButtonElement
             ).disabled
         ).toBe(false)
     );
-    const add = screen.getByRole("button", { name: "Add New Configuration" });
-    expect(screen.getByText("No saved configurations.")).toBeDefined();
+    const add = screen.getByRole("button", { name: "Add configuration" });
+    expect(screen.getByText("Connect your first model")).toBeDefined();
     fireEvent.click(add);
     const dialog = screen.getByRole("dialog", { name: "Create configuration" });
     expect(document.activeElement).toBe(within(dialog).getByLabelText("Name"));
@@ -97,10 +97,7 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
     fireEvent.click(activate);
     await screen.findByText("Active");
     expect(active.configuration?.model).toBe("vendor/manual");
-    const [firstCard] = screen.getAllByRole("listitem");
-    expect(
-        within(firstCard).getByRole("button", { name: "Add New Configuration" })
-    ).toBe(add);
+    expect(screen.getByRole("button", { name: "Add configuration" })).toBe(add);
     expect(
         screen.getByRole<HTMLButtonElement>("button", {
             name: "Delete My model",
@@ -173,8 +170,8 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     });
     vi.stubGlobal("fetch", fetcher);
     render(<LLMConfigurations />);
-    await screen.findByText("No saved configurations.");
-    const add = screen.getByRole("button", { name: "Add New Configuration" });
+    await screen.findByText("Connect your first model");
+    const add = screen.getByRole("button", { name: "Add configuration" });
     fireEvent.click(add);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -314,7 +311,9 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     vi.stubGlobal("fetch", fetcher);
     render(<LLMConfigurations />);
     const trash = await screen.findByRole("button", { name: "Delete Work" });
-    expect(screen.queryByRole("button", { name: "Replace key" })).toBeNull();
+    expect(
+        screen.getByRole("button", { name: "Replace API key for Work" })
+    ).toBeTruthy();
     fireEvent.click(trash);
     const confirmation = () =>
         within(screen.getByRole("dialog", { name: "Delete configuration?" }));
@@ -352,12 +351,12 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     fireEvent.click(
         confirmation().getByRole("button", { name: "Delete configuration" })
     );
-    await screen.findByText("No saved configurations.");
+    await screen.findByText("Connect your first model");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(deleted).toBe(true);
     await waitFor(() =>
         expect(document.activeElement).toBe(
-            screen.getByRole("button", { name: "Add New Configuration" })
+            screen.getByRole("button", { name: "Add configuration" })
         )
     );
 });

@@ -98,29 +98,43 @@ export function ConfigurationActionDialog({
             opener={opener}
             initialFocus={initialFocus}
             busy={busy}
-            className="max-w-sm"
+
             onDismiss={onDismiss}
         >
-            <form onSubmit={submit} className="overflow-y-auto">
-                <div className="space-y-3 px-4 py-4 text-sm sm:px-6">
+            <form
+                onSubmit={submit}
+                className="flex flex-1 flex-col justify-between gap-5"
+            >
+                <div className="space-y-4">
                     {deleting ? (
-                        <p className="wrap-anywhere">
-                            {active
-                                ? "Deactivate this configuration before deleting it."
-                                : `Permanently delete “${configuration.name}”?`}
-                        </p>
+                        <>
+                            <p className="wrap-anywhere">
+                                {active
+                                    ? "Deactivate this configuration before deleting it."
+                                    : `Permanently delete “${configuration.name}”?`}
+                            </p>
+                            <p className="font-mono text-sm wrap-anywhere">
+                                {configuration.model}
+                            </p>
+                        </>
                     ) : (
-                        <PasswordInput
-                            label="New API key"
-                            ref={(element) => {
-                                initialFocus.current = element;
-                            }}
-                            name="api_key"
-                            autoComplete="off"
-                            maxLength={512}
-                            required
-                            disabled={busy}
-                        />
+                        <>
+                            <p className="wrap-anywhere">
+                                Replace the API key saved for “
+                                {configuration.name}”.
+                            </p>
+                            <PasswordInput
+                                label="New API key"
+                                ref={(element) => {
+                                    initialFocus.current = element;
+                                }}
+                                name="api_key"
+                                autoComplete="off"
+                                maxLength={512}
+                                required
+                                disabled={busy}
+                            />
+                        </>
                     )}
                     {error && (
                         <p role="alert" className="text-destructive">
@@ -135,7 +149,7 @@ export function ConfigurationActionDialog({
                         </p>
                     )}
                 </div>
-                <footer className="flex flex-wrap justify-end gap-2 border-t px-4 py-4 sm:px-6">
+                <footer className="flex flex-wrap justify-end gap-2">
                     <Button
                         ref={
                             deleting

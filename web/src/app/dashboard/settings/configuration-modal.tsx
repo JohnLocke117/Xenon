@@ -41,7 +41,7 @@ export function Modal({
                 confirmation
                 heading={title}
                 initialFocusRef={initialFocus}
-                className={className}
+                className={["x-dialog", className].filter(Boolean).join(" ")}
             >
                 {headerAction}
                 {children}
