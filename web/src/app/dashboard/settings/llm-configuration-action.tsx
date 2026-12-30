@@ -9,7 +9,7 @@ import {
     type MouseEventHandler,
 } from "react";
 
-import { Modal } from "@/components/ui/modal";
+import { Modal } from "./configuration-modal";
 import { llm, type LLMConfiguration } from "@/lib/llm-client";
 import { cn } from "@/lib/utils";
 

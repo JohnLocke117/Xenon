@@ -1,10 +1,10 @@
 "use client";
-import { Skeleton } from "@johnlocke117/compass-ui";
+import { Button, Skeleton } from "@johnlocke117/compass-ui";
 
 import { Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+
 import {
     chatFetch,
     ChatHttpError,
@@ -359,9 +359,9 @@ export function Chat({
             destination="settings"
         >
             <div className="grid shrink-0 gap-1 px-[9px] py-3">
-                <Button
+                <button
                     type="button"
-                    variant="ghost"
+
                     className={actionStyle}
                     aria-label={creating ? "Creating chat…" : "New chat"}
                     title={expanded ? undefined : "New chat"}
@@ -374,12 +374,12 @@ export function Chat({
                     <span className={labelStyle}>
                         {creating ? "Creating chat…" : "New chat"}
                     </span>
-                </Button>
-                <Button
+                </button>
+                <button
                     ref={searchTrigger}
                     type="button"
                     className={cn(actionStyle, searching && "bg-card")}
-                    variant="ghost"
+
                     aria-label="Search conversations"
                     aria-haspopup="dialog"
                     title={expanded ? undefined : "Search conversations"}
@@ -392,7 +392,7 @@ export function Chat({
                         <Search size={17} aria-hidden="true" />
                     </span>
                     <span className={labelStyle}>Search conversations</span>
-                </Button>
+                </button>
             </div>
             <section
                 id="saved-conversations"
@@ -430,7 +430,7 @@ export function Chat({
                                 {notice}
                             </p>
                             <Button
-                                variant="ghost"
+                                appearance="quiet"
                                 size="sm"
                                 onClick={() => {
                                     setNotice("");
@@ -507,7 +507,7 @@ export function Chat({
                             <Button
                                 type="button"
                                 className="mt-2"
-                                variant="ghost"
+                                appearance="quiet"
                                 size="sm"
                                 disabled={loadingMore}
                                 onClick={loadMore}

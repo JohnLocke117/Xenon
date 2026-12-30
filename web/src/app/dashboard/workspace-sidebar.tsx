@@ -2,8 +2,8 @@
 
 import { PanelLeft } from "lucide-react";
 import { useSyncExternalStore, type ReactNode, type Ref } from "react";
-import { Button } from "@/components/ui/button";
-import { Drawer } from "@johnlocke117/compass-ui";
+
+import { Drawer, IconButton } from "@johnlocke117/compass-ui";
 import { XenonIcon } from "@/components/xenon-icon";
 import { cn } from "@/lib/utils";
 import { SidebarAccount } from "./sidebar-account";
@@ -13,7 +13,7 @@ export const workspaceClassName =
 export const workspacePanelClassName =
     "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background";
 export const workspaceActionClassName =
-    "relative h-11 w-full justify-start gap-0 overflow-hidden p-0";
+    "relative flex h-10 w-full items-center overflow-hidden rounded-control text-sm font-medium hover:bg-accent disabled:opacity-50";
 
 export function workspaceLabelClassName(expanded: boolean) {
     return cn(
@@ -51,19 +51,16 @@ export function WorkspaceNavigationButton({
     onOpen: () => void;
 }) {
     return (
-        <Button
+        <IconButton
             ref={ref}
-            type="button"
-            variant="ghost"
-            size="icon"
+            appearance="quiet"
+            icon={<PanelLeft />}
             aria-label="Open navigation"
             aria-expanded={open}
             aria-controls="workspace-drawer"
             className="absolute start-2 top-1 z-10"
             onClick={onOpen}
-        >
-            <PanelLeft size={19} aria-hidden="true" />
-        </Button>
+        />
     );
 }
 
@@ -101,9 +98,9 @@ export function WorkspaceSidebar({
         >
             <div className="flex shrink-0 items-center justify-between px-2.5 py-3">
                 {desktop ? (
-                    <Button
+                    <button
                         type="button"
-                        variant="ghost"
+
                         className={cn("group", actionStyle)}
                         aria-label={
                             expanded ? "Collapse sidebar" : "Expand sidebar"
@@ -148,7 +145,7 @@ export function WorkspaceSidebar({
                                 !expanded && "hidden"
                             )}
                         />
-                    </Button>
+                    </button>
                 ) : null}
             </div>
             {children}
@@ -162,7 +159,7 @@ export function WorkspaceSidebar({
     return desktop ? (
         <aside
             className={cn(
-                "hidden min-h-0 shrink-0 bg-[var(--compass-color-bg-sidebar)] md:block motion-safe:transition-[width,border-radius] motion-safe:duration-200 motion-safe:ease-out",
+                "hidden min-h-0 shrink-0 bg-[var(--compass-color-bg-sidebar)] md:block motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
                 expanded ? "w-[264px]" : "w-[68px]"
             )}
         >

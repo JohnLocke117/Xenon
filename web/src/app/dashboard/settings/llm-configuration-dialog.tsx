@@ -11,7 +11,7 @@ import {
 } from "@johnlocke117/compass-ui";
 import { useRef, useState, type FormEvent } from "react";
 
-import { Modal } from "@/components/ui/modal";
+import { Modal } from "./configuration-modal";
 import {
     llm,
     providerName,

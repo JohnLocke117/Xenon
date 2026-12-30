@@ -313,10 +313,7 @@ export function ChatSearch({
                                     loadMore();
                             }}
                         >
-                            <div
-                                key={resultScope}
-                                className="motion-safe:animate-in motion-safe:fade-in-70 motion-safe:duration-200"
-                            >
+                            <div key={resultScope}>
                                 {items.length > 0 ? (
                                     <ul
                                         className="space-y-1 motion-safe:transition-opacity data-[loading=true]:opacity-70"
