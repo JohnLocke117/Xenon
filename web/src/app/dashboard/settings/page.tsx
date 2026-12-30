@@ -1,4 +1,4 @@
-import { Button, TextField } from "@johnlocke117/compass-ui";
+import { Button, TextField, Dialog } from "@johnlocke117/compass-ui";
 import { Appearance } from "./appearance";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -53,31 +53,47 @@ export default async function SettingsPage() {
                     </h2>
                     <p>Permanently remove your Xenon and Keycloak accounts.</p>
 
-                    <details className="text-sm">
-                        <summary className="cursor-pointer font-medium text-destructive hover:underline">
-                            Delete my account
-                        </summary>
-                        <form
-                            className="mt-4 flex max-w-lg flex-col items-start gap-3"
-                            action={async (data) => {
-                                "use server";
-                                if (data.get("confirm") !== "DELETE") return;
-                                await profile("DELETE");
-                                await logout();
-                            }}
-                        >
-                            <TextField
-                                label="Type DELETE to confirm"
-                                name="confirm"
-                                required
-                                pattern="DELETE"
-                                autoComplete="off"
-                            />
-                            <Button type="submit" intent="destructive">
+                    <Dialog.Root>
+                        <Dialog.Trigger>
+                            <Button appearance="secondary" intent="destructive">
                                 Permanently delete my account
                             </Button>
-                        </form>
-                    </details>
+                        </Dialog.Trigger>
+                        <Dialog.Content
+                            confirmation
+                            heading="Delete account?"
+                            description="This permanently removes your Xenon and Keycloak accounts."
+                        >
+                            <form
+                                className="mt-4 flex max-w-lg flex-col items-start gap-3"
+                                action={async (data) => {
+                                    "use server";
+                                    if (data.get("confirm") !== "DELETE")
+                                        return;
+                                    await profile("DELETE");
+                                    await logout();
+                                }}
+                            >
+                                <TextField
+                                    label="Type DELETE to confirm"
+                                    name="confirm"
+                                    required
+                                    pattern="DELETE"
+                                    autoComplete="off"
+                                />
+                                <div className="flex flex-wrap gap-3">
+                                    <Dialog.Close>
+                                        <Button appearance="quiet">
+                                            Cancel
+                                        </Button>
+                                    </Dialog.Close>
+                                    <Button type="submit" intent="destructive">
+                                        Permanently delete my account
+                                    </Button>
+                                </div>
+                            </form>
+                        </Dialog.Content>
+                    </Dialog.Root>
                 </section>
             </div>
         </>
