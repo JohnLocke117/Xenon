@@ -12,7 +12,7 @@ import {
     type FormEvent,
 } from "react";
 import { Streamdown } from "streamdown";
-import { Button } from "@/components/ui/button";
+import { Button, Alert } from "@johnlocke117/compass-ui";
 import { TextArea, IconButton, CodeBlock } from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
 import { ModelPicker } from "./active-llm";
@@ -52,14 +52,10 @@ const markdownComponents: import("streamdown").StreamdownProps["components"] = {
     },
 };
 const markdownPlugins = {
-    code: createCodePlugin({ themes: ["github-light", "github-light"] }),
+    code: createCodePlugin({ themes: ["github-light", "github-dark"] }),
     math: createMathPlugin({ singleDollarTextMath: true }),
 };
 const unsupportedMarkdownElements = ["img"];
-const messageActionClasses = {
-    user: "hover:bg-primary-foreground/15 focus-visible:outline-primary-foreground",
-    assistant: undefined,
-};
 const EMPTY_HISTORY: ChatHistory = {
     leaf_id: null,
     items: [],
@@ -677,7 +673,7 @@ export function Conversation({
                     {history.next_cursor && (
                         <Button
                             size="sm"
-                            variant="outline"
+                            appearance="secondary"
                             className="self-center"
                             disabled={interactionBusy}
                             onClick={() => void loadEarlier()}
@@ -746,10 +742,12 @@ export function Conversation({
                                                     });
                                             }}
                                         >
-                                            <textarea
+                                            <TextArea
+                                                autoGrow
+                                                hideLabel
                                                 ref={messageEditor}
-                                                aria-label="Edit message"
-                                                className="min-h-20 w-full rounded-control border bg-card p-2 text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                                                label="Edit message"
+
                                                 maxLength={16_000}
                                                 value={messageEdit.text}
                                                 disabled={sending || !!retry}
@@ -763,8 +761,9 @@ export function Conversation({
                                             />
                                             <div className="flex flex-wrap gap-2">
                                                 <Button
+                                                    type="submit"
                                                     size="sm"
-                                                    className="bg-card text-foreground hover:bg-accent focus-visible:outline-primary-foreground"
+
                                                     disabled={
                                                         interactionBusy ||
                                                         !!retry ||
@@ -776,12 +775,8 @@ export function Conversation({
                                                 <Button
                                                     type="button"
                                                     size="sm"
-                                                    variant="ghost"
-                                                    className={
-                                                        messageActionClasses[
-                                                            message.role
-                                                        ]
-                                                    }
+                                                    appearance="quiet"
+
                                                     disabled={sending}
                                                     onClick={() =>
                                                         setMessageEdit(null)
@@ -842,12 +837,8 @@ export function Conversation({
                                                 >
                                                     <Button
                                                         size="sm"
-                                                        variant="ghost"
-                                                        className={
-                                                            messageActionClasses[
-                                                                message.role
-                                                            ]
-                                                        }
+                                                        appearance="quiet"
+
                                                         aria-label="Previous version"
                                                         disabled={
                                                             interactionBusy ||
@@ -865,15 +856,7 @@ export function Conversation({
                                                     >
                                                         ‹
                                                     </Button>
-                                                    <span
-                                                        className={cn(
-                                                            "text-xs",
-                                                            message.role ===
-                                                                "user"
-                                                                ? "text-primary-foreground/75"
-                                                                : "text-muted-foreground"
-                                                        )}
-                                                    >
+                                                    <span className="text-xs text-muted-foreground">
                                                         {
                                                             message.versions
                                                                 .number
@@ -883,12 +866,8 @@ export function Conversation({
                                                     </span>
                                                     <Button
                                                         size="sm"
-                                                        variant="ghost"
-                                                        className={
-                                                            messageActionClasses[
-                                                                message.role
-                                                            ]
-                                                        }
+                                                        appearance="quiet"
+
                                                         aria-label="Next version"
                                                         disabled={
                                                             interactionBusy ||
@@ -971,7 +950,7 @@ export function Conversation({
                             <Button
                                 type="button"
                                 size="sm"
-                                variant="outline"
+                                appearance="secondary"
                                 disabled={activeRun?.cancellation_requested}
                                 onClick={() => void stop()}
                             >
@@ -982,7 +961,7 @@ export function Conversation({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    variant="ghost"
+                                    appearance="quiet"
                                     onClick={() => setRetry(null)}
                                 >
                                     Edit draft
@@ -1011,23 +990,23 @@ export function Conversation({
                         )}
                     </div>
                 </form>
-                <p
-                    role={
-                        notice &&
-                        activeRun?.status !== "cancelled" &&
-                        activeRun?.status !== "completed"
-                            ? "alert"
-                            : "status"
-                    }
-                    className={cn(
-                        "px-2 text-xs text-muted-foreground empty:hidden not-empty:pt-2",
-                        notice &&
-                            (!activeRun || activeRun.status === "failed") &&
-                            "text-destructive"
-                    )}
-                >
-                    {statusText}
-                </p>
+                {notice &&
+                activeRun?.status !== "cancelled" &&
+                activeRun?.status !== "completed" ? (
+                    <Alert
+                        className="mt-2"
+                        role="alert"
+                        tone="error"
+                        heading={notice}
+                    />
+                ) : (
+                    <p
+                        role="status"
+                        className="text-sm text-muted-foreground empty:hidden not-empty:pt-2"
+                    >
+                        {statusText}
+                    </p>
+                )}
             </div>
         </section>
     );

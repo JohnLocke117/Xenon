@@ -2,49 +2,32 @@
 
 import { Check, Copy, Pencil, RotateCcw, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { IconButton, Tooltip } from "@johnlocke117/compass-ui";
 import type { ChatMessage } from "@/lib/chat-client";
-import { cn } from "@/lib/utils";
 
 function ActionIcon({
     icon: Icon,
     label,
     tooltip = label,
-    muted,
     disabled,
     onClick,
 }: {
     icon: LucideIcon;
     label: string;
     tooltip?: string;
-    muted: boolean;
     disabled?: boolean;
     onClick: () => void;
 }) {
     return (
-        <span className="group/action relative inline-flex">
-            <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className={cn(
-                    "size-7",
-                    muted &&
-                        "hover:bg-primary-foreground/15 focus-visible:outline-primary-foreground"
-                )}
+        <Tooltip label={tooltip}>
+            <IconButton
+                appearance="quiet"
                 aria-label={label}
                 disabled={disabled}
                 onClick={onClick}
-            >
-                <Icon size={14} aria-hidden="true" />
-            </Button>
-            <span
-                aria-hidden="true"
-                className="pointer-events-none invisible absolute end-0 bottom-full z-10 mb-1 w-max rounded-control border bg-card px-2 py-1 text-xs font-medium text-foreground opacity-0 shadow-sm group-hover/action:visible group-hover/action:opacity-100 group-focus-within/action:visible group-focus-within/action:opacity-100 motion-safe:transition-opacity"
-            >
-                {tooltip}
-            </span>
-        </span>
+                icon={<Icon />}
+            />
+        </Tooltip>
     );
 }
 
@@ -81,12 +64,11 @@ export function MessageActions({
     }
 
     return (
-        <span className="ms-auto inline-flex shrink-0 items-center gap-0.5 group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-fine:opacity-0 motion-safe:transition-opacity">
+        <span className="inline-flex shrink-0 items-center gap-0.5">
             <ActionIcon
                 icon={copyStatus === "Copied" ? Check : Copy}
                 label="Copy message"
                 tooltip={copyStatus || "Copy"}
-                muted={authored}
                 disabled={!text}
                 onClick={() => void copy()}
             />
@@ -96,7 +78,6 @@ export function MessageActions({
                         icon={Pencil}
                         label="Edit message"
                         tooltip="Edit"
-                        muted
                         disabled={busy || message.id.startsWith("pending-")}
                         onClick={() => onEdit(text)}
                     />
@@ -104,7 +85,6 @@ export function MessageActions({
                     <ActionIcon
                         icon={RotateCcw}
                         label="Regenerate"
-                        muted={false}
                         disabled={busy}
                         onClick={onRegenerate}
                     />
