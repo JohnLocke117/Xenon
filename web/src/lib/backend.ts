@@ -114,7 +114,10 @@ type ChatOperation = {
     stream: boolean;
 };
 
-export async function chatRequest(operation: ChatOperation) {
+export async function chatRequest(
+    operation: ChatOperation,
+    resource: "chats" | "projects" = "chats"
+) {
     const id = await sessionId();
     const session = id && (await resolveSession(id, "access"));
     if (!session) return new Response(null, { status: 401 });
@@ -126,7 +129,7 @@ export async function chatRequest(operation: ChatOperation) {
           ]);
     const response = await request(
         session.access,
-        "/api/v1/chats" + operation.path,
+        `/api/v1/${resource}` + operation.path,
         operation.method,
         operation.body,
         signal,

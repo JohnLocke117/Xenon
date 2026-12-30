@@ -4,6 +4,7 @@ export type SavedChat = {
     id: string;
     title: string;
     leaf_id: string | null;
+    project_id?: string | null;
     archived_at: string | null;
     revision: number;
 };
@@ -79,6 +80,9 @@ export function readChat(value: unknown): SavedChat {
         id: string(data.id),
         title: string(data.title),
         leaf_id: optionalString(data.leaf_id),
+        ...(data.project_id !== undefined
+            ? { project_id: optionalString(data.project_id) }
+            : {}),
         archived_at: optionalString(data.archived_at),
         revision: data.revision,
     };

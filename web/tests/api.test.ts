@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import * as chatRoutes from "@/app/api/chats/[[...segments]]/route";
+import * as projectRoutes from "@/app/api/projects/[[...segments]]/route";
 import * as llmRoutes from "@/app/api/llm/[[...segments]]/route";
 import * as session from "@/app/api/session/route";
 import * as pats from "@/app/api/pats/route";
@@ -411,4 +412,119 @@ test("LLM settings proxy returns a safe error when the backend is unavailable", 
         status: 502,
         detail: "LLM settings are temporarily unavailable.",
     });
+});
+
+const project = "proj_01988150ab0070008000000000000001";
+
+test.each([
+    ["GET", "", "", 200],
+    ["GET", project, "", 200],
+    ["POST", "", '{"name":"Research"}', 201],
+    ["PATCH", project, '{"instructions":null}', 200],
+    ["DELETE", project, "", 204],
+] as const)(
+    "project proxy forwards %s %s in the signed-in session",
+    async (method, id, body, status) => {
+        const query = method === "GET" && !id ? "?limit=10" : "";
+        const request = new Request(
+            `${settingsOrigin}/api/projects${id ? "/" + id : ""}${query}`,
+            {
+                method,
+                headers: settingsJsonHeaders,
+                body: body || undefined,
+            }
+        );
+        vi.mocked(chatRequest).mockResolvedValueOnce(
+            status === 204
+                ? new Response(null, { status })
+                : Response.json(
+                      { id: project },
+                      {
+                          status,
+                          headers:
+                              status === 201
+                                  ? { Location: "/api/v1/projects/" + project }
+                                  : {},
+                      }
+                  )
+        );
+        const response = await projectRoutes[method](request, {
+            params: Promise.resolve({ segments: id ? [id] : [] }),
+        });
+        expect(response.status).toBe(status);
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(chatRequest).toHaveBeenCalledExactlyOnceWith(
+            {
+                method,
+                path: (id ? "/" + id : "") + query,
+                body: body || undefined,
+                headers: {},
+                signal: request.signal,
+                stream: false,
+            },
+            "projects"
+        );
+        if (status === 201)
+            expect(response.headers.get("Location")).toBe(
+                "/api/projects/" + project
+            );
+    }
+);
+
+test("project proxy rejects invalid paths, cross-origin edits and oversized payloads", async () => {
+    const base = { params: Promise.resolve({ segments: [] }) };
+    const item = { params: Promise.resolve({ segments: [project] }) };
+    const request = (
+        method: string,
+        headers = settingsJsonHeaders,
+        body?: string
+    ) => new Request(settingsOrigin, { method, headers, body });
+
+    for (const segments of [[project, "other"], ["bad-id"]]) {
+        expect(
+            (
+                await projectRoutes.GET(request("GET"), {
+                    params: Promise.resolve({ segments }),
+                })
+            ).status
+        ).toBe(404);
+    }
+    expect((await projectRoutes.POST(request("POST"), item)).status).toBe(405);
+    expect(
+        (
+            await projectRoutes.POST(
+                request("POST", {
+                    ...settingsJsonHeaders,
+                    Origin: "https://elsewhere.invalid",
+                }),
+                base
+            )
+        ).status
+    ).toBe(403);
+    expect(
+        (
+            await projectRoutes.PATCH(
+                request(
+                    "PATCH",
+                    {
+                        ...settingsJsonHeaders,
+                        "Content-Type": "text/plain",
+                    },
+                    "{}"
+                ),
+                item
+            )
+        ).status
+    ).toBe(415);
+    expect(
+        (
+            await projectRoutes.POST(
+                request("POST", settingsJsonHeaders, "X".repeat(32769)),
+                base
+            )
+        ).status
+    ).toBe(413);
+    expect(chatRequest).not.toHaveBeenCalled();
+    vi.mocked(chatRequest).mockRejectedValueOnce(new Error("offline"));
+    expect((await projectRoutes.GET(request("GET"), base)).status).toBe(502);
 });

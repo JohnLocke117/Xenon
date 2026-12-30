@@ -512,6 +512,161 @@ class ChatPostgresTests(unittest.TestCase):
                 saved.context_metadata["input_budget_tokens"],
             )
 
+    def test_project_crud_scopes_conversations_and_preserves_chat_on_delete(self) -> None:
+        projects = "/api/v1/projects"
+        created = self.client.post(
+            projects,
+            headers=self.headers,
+            json={"name": "  Research  ", "instructions": " Use citations. "},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        project = created.json()
+        project_id = project["id"]
+        path = f"{projects}/{project_id}"
+        self.assertEqual(created.headers["location"], path)
+        self.assertEqual(project["name"], "Research")
+        self.assertEqual(project["instructions"], "Use citations.")
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get(path, headers=self.other_headers).status_code, 404)
+        self.assertEqual(
+            self.client.patch(path, headers=self.other_headers, json={"name": "Other"}).status_code,
+            404,
+        )
+        self.assertEqual(self.client.delete(path, headers=self.other_headers).status_code, 404)
+        self.assertEqual(self.client.get(projects, headers=self.other_headers).json()["items"], [])
+        other_project = (
+            self.client.post(projects, headers=self.headers, json={"name": "Planning"})
+            .raise_for_status()
+            .json()
+        )
+        page = self.client.get(projects, headers=self.headers, params={"limit": 1}).json()
+        self.assertEqual(page["items"], [{"id": other_project["id"], "name": "Planning"}])
+        page = self.client.get(
+            projects, headers=self.headers, params={"cursor": page["next_cursor"]}
+        ).json()
+        self.assertEqual(page["items"], [{"id": project_id, "name": "Research"}])
+        renamed = (
+            self.client.patch(
+                path, headers=self.headers, json={"name": "Sources", "instructions": None}
+            )
+            .raise_for_status()
+            .json()
+        )
+        self.assertEqual((renamed["name"], renamed["instructions"]), ("Sources", None))
+
+        self.assertEqual(
+            self.client.post(
+                CHATS, headers=self.other_headers, json={"project_id": project_id}
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                CHATS, headers=self.other_headers, params={"project_id": project_id}
+            ).status_code,
+            404,
+        )
+        chat_id = self.chat("Saved conversation")
+        run = events(self.send(chat_id, "before-move"))[-1][1]
+        history = self.history(chat_id)
+        chat_path = f"{CHATS}/{chat_id}"
+        prior = self.client.get(chat_path, headers=self.headers)
+        self.assertIsNone(prior.json()["project_id"])
+        moved = self.client.patch(
+            chat_path,
+            headers=self.headers | {"If-Match": prior.headers["etag"]},
+            json={"project_id": project_id},
+        ).raise_for_status()
+        self.assertEqual(moved.json()["project_id"], project_id)
+        self.assertEqual(
+            self.client.patch(
+                chat_path,
+                headers=self.headers | {"If-Match": prior.headers["etag"]},
+                json={"project_id": None},
+            ).status_code,
+            412,
+        )
+        scoped = (
+            self.client.get(CHATS, headers=self.headers, params={"project_id": project_id})
+            .raise_for_status()
+            .json()
+        )
+        self.assertEqual([chat["id"] for chat in scoped["items"]], [chat_id])
+        self.assertEqual(self.history(chat_id), history)
+
+        self.assertEqual(self.client.delete(path, headers=self.headers).status_code, 204)
+        after = self.client.get(chat_path, headers=self.headers).raise_for_status()
+        self.assertIsNone(after.json()["project_id"])
+        self.assertEqual(after.json()["revision"], moved.json()["revision"] + 1)
+        self.assertEqual(self.history(chat_id), history)
+        self.assertEqual(
+            self.client.get(f"{chat_path}/runs/{run['id']}", headers=self.headers)
+            .raise_for_status()
+            .json(),
+            run,
+        )
+
+    def test_project_instructions_are_snapshotted_and_redacted(self) -> None:
+        project = (
+            self.client.post(
+                "/api/v1/projects",
+                headers=self.headers,
+                json={"name": "Research", "instructions": "Original project instructions."},
+            )
+            .raise_for_status()
+            .json()
+        )
+        project_id = project["id"]
+        with SessionLocal.begin() as db:
+            db.get_one(User, self.owner).custom_instructions = "Account defaults."
+        chat = (
+            self.client.post(CHATS, headers=self.headers, json={"project_id": project_id})
+            .raise_for_status()
+            .json()
+        )
+        with SessionLocal.begin() as db:
+            accepted, config = admit_turn(
+                db,
+                self.owner,
+                parse_resource_id("chat", chat["id"]),
+                RunCreate.model_validate(turn()),
+                "project-snapshot",
+                self.settings,
+            )
+        self.client.patch(
+            f"/api/v1/projects/{project_id}",
+            headers=self.headers,
+            json={"instructions": "Replacement project instructions."},
+        ).raise_for_status()
+        self.client.delete(
+            f"/api/v1/projects/{project_id}", headers=self.headers
+        ).raise_for_status()
+        self.assertEqual(config.project_instructions, "Original project instructions.")
+        self.assertEqual(config.system_instructions, "Account defaults.")
+
+        async def finish() -> str:
+            return "".join(
+                [event async for event in stream_run(accepted, self.settings.llm, config)]
+            )
+
+        stream = asyncio.run(finish())
+        self.assertIn('"status": "completed"', stream)
+        self.assertNotIn("Original project instructions.", stream)
+        replay = self.send(chat["id"], "project-snapshot").raise_for_status().json()
+        self.assertEqual(replay["id"], accepted.id)
+        later = events(
+            self.send(chat["id"], "next", turn("Continue", replay["output_message_id"]))
+        )[-1][1]
+        self.assertEqual(later["configuration_id"], replay["configuration_id"])
+        with SessionLocal() as db:
+            record = db.get_one(GenerationRun, parse_resource_id("run", accepted.id))
+            self.assertEqual(record.context_metadata["instruction_sources"], ["account", "project"])
+            self.assertEqual(record.context_metadata["project_id"], project_id)
+            self.assertNotIn("Original project instructions.", json.dumps(record.context_metadata))
+            record = db.get_one(GenerationRun, parse_resource_id("run", later["id"]))
+            self.assertEqual(record.context_metadata["instruction_sources"], ["account"])
+            self.assertIsNone(record.context_metadata["project_id"])
+
     def test_metadata_auth_and_hard_delete(self) -> None:
         """Use both auth flows and verify archive, revisions, and physical erasure."""
         first, second = self.chat("First"), self.chat("Second")

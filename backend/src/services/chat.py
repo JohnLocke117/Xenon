@@ -24,6 +24,7 @@ from src.db.models.chat import ACTIVE_STATUSES, BranchResume, Chat, GenerationRu
 from src.db.resource_id import format_resource_id, new_resource_id, parse_resource_id
 from src.exceptions.base import AppException
 from src.exceptions.exceptions import ConflictError, NotFoundError
+from src.services.projects import owned_project
 from src.services.resources import lock_active_owner
 
 
@@ -56,6 +57,7 @@ class ChatCursor(BaseModel):
     archive: Literal["active", "archived", "all"]
     activity: datetime
     id: UUID
+    project_id: UUID | None = None
 
 
 class HistoryCursor(BaseModel):
@@ -85,6 +87,7 @@ def chat_view(chat: Chat) -> ChatView:
     return ChatView(
         id=format_resource_id("chat", chat.id),
         title=chat.title,
+        project_id=format_resource_id("proj", chat.project_id) if chat.project_id else None,
         leaf_id=format_resource_id("msg", chat.leaf_id) if chat.leaf_id else None,
         archived_at=chat.archived_at,
         created_at=chat.created_at,
@@ -107,13 +110,15 @@ def owned_chat(db: Session, user_id: str, chat_id: UUID, *, lock: bool = False) 
     return chat
 
 
-def create_chat(db: Session, user_id: str, title: str) -> ChatView:
+def create_chat(db: Session, user_id: str, title: str, project_id: UUID | None = None) -> ChatView:
     """Create the registry and domain rows in the same transaction."""
     lock_active_owner(db, user_id)
+    if project_id is not None:
+        owned_project(db, user_id, project_id)
     chat_id = new_resource_id()
     db.add(Resource(id=chat_id, owner_user_id=user_id, kind="chat"))
     db.flush()
-    chat = Chat(id=chat_id, title=title)
+    chat = Chat(id=chat_id, title=title, project_id=project_id)
     db.add(chat)
     db.flush()
     return chat_view(chat)
@@ -125,6 +130,7 @@ def list_chats(
     archive: Literal["active", "archived", "all"],
     cursor: str | None,
     limit: int,
+    project_id: UUID | None = None,
 ) -> ChatPage:
     """Page chats in descending activity order within a single owner scope."""
     query = (
@@ -134,13 +140,16 @@ def list_chats(
         .order_by(Chat.last_activity_at.desc(), Chat.id.desc())
         .limit(limit + 1)
     )
+    if project_id is not None:
+        owned_project(db, user_id, project_id)
+        query = query.where(Chat.project_id == project_id)
     if archive != "all":
         query = query.where(
             Chat.archived_at.is_(None) if archive == "active" else Chat.archived_at.is_not(None)
         )
     if cursor:
         anchor = decode_cursor(ChatCursor, cursor)
-        if anchor.owner != user_id or anchor.archive != archive:
+        if anchor.owner != user_id or anchor.archive != archive or anchor.project_id != project_id:
             raise InvalidCursor("Cursor does not match this chat list")
         query = query.where(tuple_(Chat.last_activity_at, Chat.id) < (anchor.activity, anchor.id))
     rows = list(db.scalars(query))
@@ -149,7 +158,13 @@ def list_chats(
     if len(rows) > limit:
         last = page[-1]
         next_cursor = encode_cursor(
-            ChatCursor(owner=user_id, archive=archive, activity=last.last_activity_at, id=last.id)
+            ChatCursor(
+                owner=user_id,
+                archive=archive,
+                activity=last.last_activity_at,
+                id=last.id,
+                project_id=project_id,
+            )
         )
     return ChatPage(items=[chat_view(item) for item in page], next_cursor=next_cursor)
 
@@ -168,6 +183,9 @@ def patch_chat(
     db: Session, user_id: str, chat_id: UUID, revision: str, body: ChatPatch
 ) -> ChatView:
     """Apply a metadata update against the caller's revision."""
+    changing_project = "project_id" in body.model_fields_set
+    if changing_project:
+        lock_active_owner(db, user_id, exclusive=True)
     chat = owned_chat(db, user_id, chat_id, lock=True)
     if revision != f'"{chat.revision}"':
         raise StaleChat("Chat metadata has changed", extensions={"code": "stale_chat"})
@@ -176,6 +194,11 @@ def patch_chat(
     if body.archived is not None and body.archived != (chat.archived_at is not None):
         require_idle(db, chat.id)
         chat.archived_at = db.scalar(select(func.now())) if body.archived else None
+    if changing_project:
+        destination = parse_resource_id("proj", body.project_id) if body.project_id else None
+        if destination is not None:
+            owned_project(db, user_id, destination)
+        chat.project_id = destination
     chat.revision += 1
     db.flush()
     return chat_view(chat)

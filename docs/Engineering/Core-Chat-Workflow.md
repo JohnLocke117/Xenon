@@ -112,15 +112,36 @@ Both pending and running runs can end before output arrives. A committed Stop re
 
 The dashboard renders assistant Markdown with Streamdown and uses durable message IDs after acceptance. When an edit or regeneration is accepted, it keeps the visible messages shared with the new branch and shows the new reply as deltas arrive. It can start rendering without a second history request. After the run ends, it reloads the saved path with fresh version counts and pagination. It also reloads saved history after an early EOF or page refresh and polls while a saved run is active. Execution is request-scoped, so reopening a conversation reads committed output and status without reattaching to the original stream. [Run service](../../backend/src/services/chat_runs.py) · [Streaming service](../../backend/src/services/generation.py) · [Dashboard conversation](../../web/src/app/dashboard/conversation.tsx)
 
+### Personal projects
+
+A project is an independently owned `proj_` resource with a name and optional instructions. A chat has a nullable project reference. Existing chats stay in personal scope after migration `ee012be74ac4`. Membership changes leave the chat ID, message tree, runs, archive state and activity ordering intact. Deleting a project returns its conversations to personal scope and advances their revisions.
+
+On the dashboard, open **Projects** in the sidebar to create a project, edit instructions or open its conversations. Use **Move to project** from an existing conversation’s action menu to assign it to a project or return it to the personal workspace.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/v1/projects` | List your projects using `limit` and `cursor`. List items omit instruction text. |
+| `POST /api/v1/projects` | Create with `name` and optional `instructions`. |
+| `GET /api/v1/projects/{project_id}` | Read a project and its instructions. |
+| `PATCH /api/v1/projects/{project_id}` | Update either field. Use null or blank instructions to clear them. |
+| `DELETE /api/v1/projects/{project_id}` | Remove the project and keep its conversations. |
+| `GET /api/v1/chats?project_id=…` | Filter owned chats to a project. Omitting the filter retains the account-wide list. |
+| `POST /api/v1/chats` | Supply an optional `project_id` to create a chat in that project. |
+| `PATCH /api/v1/chats/{chat_id}` | Supply `project_id` and the current `If-Match` revision to move a chat. Use `null` for personal scope. |
+
+Project endpoints accept the same account credentials as chat, including PATs. Every assignment and read checks the authenticated resource owner. Other users’ projects return `404`. Project writes, moves and generation admission synchronize on the existing owner lock.
+
 ### Context budgets and custom instructions
 
 **Settings → Model configurations → Custom instructions** applies to future dashboard and public API runs for the same account. The account settings API exposes `GET` and `PUT /api/v1/llm/instructions` to linked Keycloak users. Its JSON body and response are `{"instructions": "…"}`. Send `null` or blank text to clear the setting. Input is limited to 4,000 Unicode code points. PATs can submit chat runs using the saved instructions. Reading or editing the setting requires a Keycloak access token. Exact retries return the original run, and later edits and regenerations use the setting captured when their own run is admitted.
 
 The engine estimates input as UTF-8 bytes plus 8 tokens per message and 16 per request. This estimate intentionally leaves room for text and framing and can underfill a model window. Model metadata can be fresh, stale, or unavailable. The default output reservation is up to 2,048 tokens and no more than a quarter of a known window, with a minimum of one token. A configured output cap takes precedence, bounded by the reported model maximum or a 4,096-token local ceiling if the maximum is unknown. The input budget is the window minus reserved output, bounded by the model input limit when advertised. With no known window, Xenon uses a local input ceiling of 32,768 estimated tokens, reduced by any advertised input limit. Aliases and uncatalogued model IDs use the limits available for that exact model ID.
 
+A new run snapshots its project membership and project instructions at admission. The provider receives one system message with account defaults and project instructions, with project instructions given precedence where they conflict. Both contributions count toward the same input budget. A move or project settings change affects later runs, while an exact idempotent replay returns its original run. The selected model still comes from the account’s active configuration.
+
 If the current request and instructions exceed the input budget, the accepted run saves a failed terminal event with `context_budget_exceeded` before calling the provider. OpenRouter sends saved instructions in a system message and forwards the effective output cap. Upstream rejections use the existing normalized error response. The mock simulates instruction usage and enforces the output cap without generating instruction-conditioned text.
 
-Run diagnostics retain message IDs, budget values, estimate method, model-limit provenance, exclusion counts and instruction scope. Run records do not duplicate instruction text or transcripts. Instructions are stored on the account and covered by the existing database backup and deletion lifecycle. Migration `b1dc537c6ace` adds nullable columns without a backfill. Prior application versions can use the upgraded schema during an application rollback.
+Run diagnostics retain message IDs, budget values, estimate method, model-limit provenance, exclusion counts, project ID and instruction scope. Run records do not duplicate instruction text or transcripts. Instructions are stored on the account and covered by the existing database backup and deletion lifecycle. Migration `b1dc537c6ace` adds nullable columns without a backfill. Prior application versions can use the upgraded schema during an application rollback.
 
 ## Conversation search
 

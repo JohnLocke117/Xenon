@@ -4,6 +4,7 @@ import {
     Pencil,
     Trash2,
     Ellipsis,
+    FolderInput,
 } from "lucide-react";
 import { useRef, useState, useEffect } from "react";
 import {
@@ -16,8 +17,8 @@ import {
 import type { SavedChat } from "@/lib/chat-client";
 import { cn } from "@/lib/utils";
 
-export type ChatAction = "rename" | "archive" | "delete";
-type DialogAction = Exclude<ChatAction, "archive">;
+export type ChatAction = "rename" | "archive" | "delete" | "move";
+type DialogAction = Exclude<ChatAction, "archive" | "move">;
 
 export function ChatRow({
     chat,
@@ -200,6 +201,13 @@ export function ChatMenu({
                     icon: <Pencil />,
                     disabled: renameDisabled,
                     onSelect: () => choose("rename"),
+                },
+                {
+                    id: "move",
+                    label: "Move to project",
+                    icon: <FolderInput />,
+                    disabled: renameDisabled,
+                    onSelect: () => choose("move"),
                 },
                 {
                     id: "archive",

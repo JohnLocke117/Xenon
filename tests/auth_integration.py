@@ -19,6 +19,103 @@ import yaml
 from dotenv import dotenv_values
 
 
+def verify_projects(
+    client: httpx.Client, ui: str, gateway: str, pat: dict[str, str]
+) -> None:
+    """Exercise project settings and the shared admission path through both gateways."""
+    dashboard = ui + "/api/projects"
+    chat_proxy = ui + "/api/chats"
+    public = gateway + "/api/v1/projects"
+    chat_api = gateway + "/api/v1/chats"
+    origin = {"Origin": ui}
+    assert (
+        "Create project"
+        in client.get(ui + "/dashboard/projects").raise_for_status().text
+    )
+    assert client.post(dashboard, json={"name": "Cross-origin"}).status_code == 403
+
+    created = client.post(
+        dashboard,
+        headers=origin,
+        json={"name": "Research", "instructions": "Use examples."},
+    ).raise_for_status()
+    project_id = created.json()["id"]
+    assert created.headers["location"] == f"/api/projects/{project_id}"
+    assert client.get(public, headers=pat).raise_for_status().json()["items"] == [
+        {"id": project_id, "name": "Research"}
+    ]
+    instructions = "Use two short examples."
+    updated = (
+        client.patch(
+            f"{public}/{project_id}",
+            headers=pat,
+            json={"name": "Research project", "instructions": instructions},
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert client.get(f"{dashboard}/{project_id}").raise_for_status().json() == updated
+
+    chat = client.post(
+        chat_api, headers=pat, json={"title": "Project conversation"}
+    ).raise_for_status()
+    chat_id = chat.json()["id"]
+    body = {"expected_leaf_id": None, "content": [{"type": "text", "text": "Hello"}]}
+    moved = client.patch(
+        f"{chat_proxy}/{chat_id}",
+        headers=origin | {"If-Match": chat.headers["etag"]},
+        json={"project_id": project_id},
+    ).raise_for_status()
+    assert moved.json()["project_id"] == project_id
+    new_chat = (
+        client.post(chat_proxy, headers=origin, json={"project_id": project_id})
+        .raise_for_status()
+        .json()
+    )
+    assert new_chat["project_id"] == project_id
+    scoped = (
+        client.get(chat_proxy, params={"project_id": project_id})
+        .raise_for_status()
+        .json()
+    )
+    assert {item["id"] for item in scoped["items"]} == {chat_id, new_chat["id"]}
+
+    for path, auth in (
+        (f"{chat_api}/{chat_id}/runs", pat),
+        (f"{chat_proxy}/{new_chat['id']}/runs", origin),
+    ):
+        reply = client.post(
+            path, headers=auth | {"Idempotency-Key": "project-instructions"}, json=body
+        ).raise_for_status()
+        lines = reply.text.splitlines()
+        run = json.loads(
+            lines[lines.index("event: terminal") + 1].removeprefix("data: ")
+        )
+        assert run["status"] == "completed"
+        assert run["input_tokens"] == 2 + (len(instructions) + 3) // 4
+        assert instructions not in reply.text
+
+    prior = client.get(f"{chat_api}/{chat_id}", headers=pat).raise_for_status()
+    moved_out = (
+        client.patch(
+            f"{chat_api}/{chat_id}",
+            headers=pat | {"If-Match": prior.headers["etag"]},
+            json={"project_id": None},
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert moved_out["project_id"] is None
+    assert moved_out["leaf_id"] == prior.json()["leaf_id"]
+    assert client.delete(f"{dashboard}/{project_id}", headers=origin).status_code == 204
+    retained = (
+        client.get(f"{chat_api}/{new_chat['id']}", headers=pat)
+        .raise_for_status()
+        .json()
+    )
+    assert retained["project_id"] is None and retained["leaf_id"] is not None
+
+
 def verify(expire: str) -> None:
     """Create a unique fixture in the isolated test stack and delete only that fixture."""
     cfg = yaml.safe_load(Path("config.yaml").read_text())
@@ -484,6 +581,7 @@ def verify(expire: str) -> None:
             == 204
         )
         assert client.get(public_chat, headers=pat_headers).status_code == 404
+        verify_projects(client, ui, gateway, pat_headers)
         legacy = client.post(gateway + "/api/v1/chat", headers=pat_headers, json={})
         assert legacy.status_code == 404
 

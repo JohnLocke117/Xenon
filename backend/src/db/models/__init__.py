@@ -6,6 +6,7 @@ from .chat import BranchResume as BranchResume
 from .chat import Chat as Chat
 from .chat import GenerationRun as GenerationRun
 from .chat import Message as Message
+from .chat import Project as Project
 from .chat import Resource as Resource
 from .llm import LLMConfiguration as LLMConfiguration
 from .llm import LLMCredential as LLMCredential

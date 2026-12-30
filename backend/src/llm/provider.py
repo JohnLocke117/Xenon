@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from src.config.llm import CONTEXT_MESSAGE_LIMIT, MAX_INSTRUCTION_CHARS, MAX_MESSAGE_CHARS
+from src.config.llm import CONTEXT_MESSAGE_LIMIT, MAX_MESSAGE_CHARS, MAX_SYSTEM_INSTRUCTION_CHARS
 from src.exceptions.base import AppException
 
 
@@ -22,7 +22,7 @@ class ChatRequest(BaseModel):
 
     messages: list[Message] = Field(min_length=1, max_length=CONTEXT_MESSAGE_LIMIT)
     system_instructions: str | None = Field(
-        default=None, min_length=1, max_length=MAX_INSTRUCTION_CHARS, repr=False
+        default=None, min_length=1, max_length=MAX_SYSTEM_INSTRUCTION_CHARS, repr=False
     )
     max_output_tokens: int = Field(gt=0)
 
