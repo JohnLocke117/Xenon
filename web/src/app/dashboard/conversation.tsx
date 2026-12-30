@@ -1,7 +1,8 @@
 "use client";
 
-import { createCodePlugin } from "@streamdown/code";
-import { createMathPlugin } from "@streamdown/math";
+import { MessageMarkdown } from "./message-markdown";
+import Link from "next/link";
+import { settingsPaths } from "./settings/paths";
 import { ArrowUp, Square, Box } from "lucide-react";
 import {
     useCallback,
@@ -11,14 +12,13 @@ import {
     useState,
     type FormEvent,
 } from "react";
-import { Streamdown } from "streamdown";
+
 import {
     Button,
     Alert,
     EmptyState,
     TextArea,
     IconButton,
-    CodeBlock,
 } from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
 import { ChatMenu, type ChatAction } from "./chat-management";
@@ -39,31 +39,6 @@ import {
     type SavedChat,
 } from "@/lib/chat-client";
 
-const markdownComponents: import("streamdown").StreamdownProps["components"] = {
-    pre: ({ node, children }) => {
-        const code = node?.children[0];
-        if (
-            code?.type !== "element" ||
-            code.tagName !== "code" ||
-            code.children[0]?.type !== "text"
-        )
-            return <pre>{children}</pre>;
-        const language = String(code.properties.className ?? "").replace(
-            /^language-/,
-            ""
-        );
-        return (
-            <CodeBlock label={language || "Code"} copyable>
-                {code.children[0].value}
-            </CodeBlock>
-        );
-    },
-};
-const markdownPlugins = {
-    code: createCodePlugin({ themes: ["github-light", "github-dark"] }),
-    math: createMathPlugin({ singleDollarTextMath: true }),
-};
-const unsupportedMarkdownElements = ["img"];
 const EMPTY_HISTORY: ChatHistory = {
     leaf_id: null,
     items: [],
@@ -115,17 +90,23 @@ function acceptTurn(
     };
     if (submission.operation === "send") {
         const pendingId = "pending-" + submission.key;
+        const saved: ChatMessage = {
+            id: run.input_message_id,
+            role: "user",
+            content: [{ type: "text", text: submission.text }],
+            run: null,
+        };
+        // A replay has no optimistic row until the original submission is confirmed.
+        const items = history.items.filter(
+            (item) =>
+                item.id !== pendingId &&
+                item.id !== run.input_message_id &&
+                item.id !== run.output_message_id
+        );
         return {
             ...history,
             leaf_id: run.output_message_id,
-            items: [
-                ...history.items.map((message) =>
-                    message.id === pendingId
-                        ? { ...message, id: run.input_message_id }
-                        : message
-                ),
-                reply,
-            ],
+            items: [...items, saved, reply],
         };
     }
 
@@ -399,10 +380,10 @@ export function Conversation({
         controller.current = requestController;
         setSending(true);
         setNotice("");
-        setRetry(null);
+        const replay = retry === submission;
         const optimisticId = "pending-" + submission.key;
         const branch = submission.operation !== "send";
-        if (submission.operation === "send") {
+        if (submission.operation === "send" && !replay) {
             followTranscript.current = true;
             const authored: ChatMessage = {
                 id: optimisticId,
@@ -442,6 +423,7 @@ export function Conversation({
                     .get("content-type")
                     ?.includes("application/json")
             ) {
+                setRetry(null);
                 accepted = readRun(await response.json());
                 if (submission.operation === "send") setDraft("", targetId);
                 if (submission.operation === "edit") setMessageEdit(null);
@@ -453,6 +435,7 @@ export function Conversation({
                 throw new Error("The response stream was missing.");
             for await (const event of readChatEvents(response.body)) {
                 if (event.type === "accepted") {
+                    setRetry(null);
                     accepted = event.run;
                     const run = event.run;
                     if (submission.operation === "send") setDraft("", targetId);
@@ -492,12 +475,17 @@ export function Conversation({
             }
             if (!terminal)
                 throw new Error("The response connection ended early.");
-            setNotice(runNotice(terminal, receivedText));
+            setNotice(
+                terminal.status === "completed"
+                    ? runNotice(terminal, receivedText)
+                    : ""
+            );
             await load(targetId, requestController.signal, branch);
         } catch (error: unknown) {
             if (requestController.signal.aborted) return;
             setNotice(reportError(error));
             if (!accepted) {
+                setRetry(null);
                 setHistory((current) => ({
                     ...current,
                     items: current.items.filter(
@@ -649,6 +637,8 @@ export function Conversation({
         switching: switchingModel,
         onSwitchingChange: setSwitchingModel,
     });
+    const recovery =
+        activeRun?.status === "failed" || activeRun?.status === "interrupted";
     const statusText =
         notice ||
         (activeRun && runNotice(activeRun, !!lastMessage?.content.length)) ||
@@ -722,45 +712,16 @@ export function Conversation({
                                 <li
                                     key={message.id}
                                     className={cn(
-                                        "group/message flex flex-col min-w-0 text-base leading-6",
-                                        message.role === "user"
+                                        "flex flex-col min-w-0 text-base leading-6",
+                                        message.role === "user" &&
+                                            messageEdit?.id !== message.id
                                             ? "ms-auto max-w-[93%] items-end sm:max-w-[84%]"
                                             : "w-full"
                                     )}
                                 >
-                                    <div className="order-last flex items-center mt-1">
-                                        <span className="sr-only">
-                                            {message.role === "user"
-                                                ? "You"
-                                                : "Assistant"}
-                                        </span>
-                                        {messageEdit?.id !== message.id && (
-                                            <MessageActions
-                                                message={message}
-                                                readOnly={
-                                                    !chat || !!chat.archived_at
-                                                }
-                                                busy={
-                                                    interactionBusy || !!retry
-                                                }
-                                                onEdit={(text) =>
-                                                    setMessageEdit({
-                                                        id: message.id,
-                                                        text,
-                                                    })
-                                                }
-                                                onRegenerate={() =>
-                                                    startTurn({
-                                                        operation: "regenerate",
-                                                        target: message.id,
-                                                    })
-                                                }
-                                            />
-                                        )}
-                                    </div>
                                     {messageEdit?.id === message.id ? (
                                         <form
-                                            className="space-y-2"
+                                            className="w-full space-y-3 rounded-panel border bg-card p-4"
                                             onSubmit={(event) => {
                                                 event.preventDefault();
                                                 const value =
@@ -782,6 +743,7 @@ export function Conversation({
                                                 hideLabel
                                                 ref={messageEditor}
                                                 label="Edit message"
+                                                appearance="embedded"
                                                 maxLength={16_000}
                                                 value={messageEdit.text}
                                                 disabled={sending || !!retry}
@@ -793,13 +755,18 @@ export function Conversation({
                                                     })
                                                 }
                                             />
-                                            <div className="flex flex-wrap gap-2">
+                                            <p className="text-sm text-muted-foreground">
+                                                The original message and replies
+                                                will remain available.
+                                            </p>
+                                            <div className="flex flex-wrap justify-end gap-2">
                                                 <Button
                                                     type="submit"
                                                     size="sm"
                                                     disabled={
                                                         interactionBusy ||
                                                         !!retry ||
+                                                        !ready ||
                                                         !messageEdit.text.trim()
                                                     }
                                                 >
@@ -823,25 +790,13 @@ export function Conversation({
                                             {message.content.map(
                                                 (part, index) =>
                                                     part.type === "markdown" ? (
-                                                        <Streamdown
+                                                        <MessageMarkdown
                                                             key={index}
-                                                            className="min-w-0 wrap-anywhere overflow-x-auto"
-                                                            components={
-                                                                markdownComponents
-                                                            }
-                                                            plugins={
-                                                                markdownPlugins
-                                                            }
-                                                            isAnimating={isActive(
+                                                            text={part.text}
+                                                            streaming={isActive(
                                                                 message.run
                                                             )}
-                                                            skipHtml
-                                                            disallowedElements={
-                                                                unsupportedMarkdownElements
-                                                            }
-                                                        >
-                                                            {part.text}
-                                                        </Streamdown>
+                                                        />
                                                     ) : (
                                                         <p
                                                             key={index}
@@ -856,7 +811,97 @@ export function Conversation({
                                                         </p>
                                                     )
                                             )}
-                                            {message.versions && (
+                                        </>
+                                    )}
+                                    {message === lastMessage &&
+                                        recovery &&
+                                        activeRun && (
+                                            <Alert
+                                                className="my-3"
+                                                role="alert"
+                                                tone={
+                                                    activeRun.status ===
+                                                    "failed"
+                                                        ? "error"
+                                                        : "warning"
+                                                }
+                                                heading={
+                                                    activeRun.status ===
+                                                    "failed"
+                                                        ? "Response failed"
+                                                        : "Response interrupted"
+                                                }
+                                                action={
+                                                    !chat?.archived_at &&
+                                                    ready &&
+                                                    !interactionBusy &&
+                                                    !retry
+                                                        ? {
+                                                              label: "Regenerate",
+                                                              onClick: () =>
+                                                                  startTurn({
+                                                                      operation:
+                                                                          "regenerate",
+                                                                      target: message.id,
+                                                                  }),
+                                                          }
+                                                        : undefined
+                                                }
+                                            >
+                                                {activeRun.status ===
+                                                "interrupted" ? (
+                                                    "Xenon recovered the last saved text. Some of the response may be missing."
+                                                ) : (
+                                                    <>
+                                                        <p>
+                                                            {runNotice(
+                                                                activeRun
+                                                            )}
+                                                        </p>
+                                                        {message.content
+                                                            .length > 0
+                                                            ? "The text above is still available to copy."
+                                                            : "Try generating the response again."}
+                                                    </>
+                                                )}
+                                            </Alert>
+                                        )}
+                                    <div className="flex flex-wrap items-center gap-3 mt-1">
+                                        <span className="sr-only">
+                                            {message.role === "user"
+                                                ? "You"
+                                                : "Assistant"}
+                                        </span>
+                                        {messageEdit?.id !== message.id && (
+                                            <MessageActions
+                                                message={message}
+                                                readOnly={
+                                                    !chat ||
+                                                    !!chat.archived_at ||
+                                                    (recovery &&
+                                                        message === lastMessage)
+                                                }
+                                                busy={
+                                                    !ready ||
+                                                    interactionBusy ||
+                                                    !!retry
+                                                }
+                                                onEdit={(text) =>
+                                                    setMessageEdit({
+                                                        id: message.id,
+                                                        text,
+                                                    })
+                                                }
+                                                onRegenerate={() =>
+                                                    startTurn({
+                                                        operation: "regenerate",
+                                                        target: message.id,
+                                                    })
+                                                }
+                                            />
+                                        )}
+                                        {messageEdit?.id !== message.id &&
+                                            message.versions && (
                                                 <div
                                                     role="group"
                                                     id={
@@ -865,7 +910,7 @@ export function Conversation({
                                                     }
                                                     tabIndex={-1}
                                                     aria-label="Message versions"
-                                                    className="mt-2 flex items-center gap-1"
+                                                    className="flex items-center gap-1"
                                                 >
                                                     <Button
                                                         size="sm"
@@ -917,12 +962,22 @@ export function Conversation({
                                                     </Button>
                                                 </div>
                                             )}
-                                        </>
-                                    )}
+                                    </div>
                                 </li>
                             ))}
                         </ol>
                     )}
+                    {!empty &&
+                        !retry &&
+                        (!recovery || notice) &&
+                        statusText && (
+                            <p
+                                role="status"
+                                className="text-sm text-muted-foreground"
+                            >
+                                {statusText}
+                            </p>
+                        )}
                 </div>
             </div>
             <div
@@ -931,119 +986,135 @@ export function Conversation({
                     empty && "my-auto pt-4 pb-8"
                 )}
             >
-                {empty && setup ? (
+                {empty && setup === "connect" ? (
                     <EmptyState
-                        className="mb-8"
                         layout="onboarding"
                         icon={<Box />}
-                        heading={
-                            setup === "connect"
-                                ? "Connect your first model"
-                                : "Choose a saved model"
+                        heading="Connect your first model"
+                        action={
+                            <Link
+                                href={settingsPaths.models}
+                                className="inline-flex h-10 items-center rounded-control bg-primary px-4 text-sm text-primary-foreground"
+                            >
+                                Add configuration
+                            </Link>
                         }
-                    />
+                    >
+                        Add an OpenRouter API key and choose a model to start
+                        chatting.
+                    </EmptyState>
                 ) : (
                     empty && (
-                        <div className="mb-6 flex flex-col items-center gap-3 text-center">
-                            <h2 className="font-editorial text-4xl sm:text-[40px] leading-12">
-                                What’s on your mind?
-                            </h2>
-                        </div>
+                        <h2 className="mb-8 text-center font-editorial text-4xl sm:text-[40px] leading-12">
+                            What’s on your mind?
+                        </h2>
                     )
                 )}
-                <form
-                    onSubmit={submit}
-                    className="relative rounded-panel border bg-card px-3 pt-2 pb-3 focus-within:border-ring"
-                >
-                    <TextArea
-                        label="Message Xenon"
-                        hideLabel
-                        appearance="embedded"
-                        autoGrow
-                        ref={composerInput}
-                        id="chat-composer"
-                        value={draft}
-                        onChange={(event) => setDraft(event.target.value)}
-                        disabled={composerDisabled}
-                        placeholder="Ask Xenon"
-                        enterKeyHint="send"
-                        rows={1}
-                        onKeyDown={(event) => {
-                            if (
-                                event.key !== "Enter" ||
-                                event.shiftKey ||
-                                event.nativeEvent.isComposing ||
-                                event.nativeEvent.keyCode === 229
-                            )
-                                return;
-                            event.preventDefault();
-                            if (!event.repeat)
-                                event.currentTarget.form?.requestSubmit();
-                        }}
-                    />
-                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
-                        {picker}
-                        {activeRunId ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                appearance="secondary"
-                                disabled={activeRun?.cancellation_requested}
-                                onClick={() => void stop()}
-                            >
-                                <Square size={14} aria-hidden="true" /> Stop
-                            </Button>
-                        ) : retry ? (
-                            <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    appearance="quiet"
-                                    onClick={() => setRetry(null)}
-                                >
-                                    Edit draft
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={switchingModel}
-                                    onClick={() => void send(retry)}
-                                >
-                                    Retry send
-                                </Button>
-                            </div>
-                        ) : (
-                            <IconButton
-                                icon={<ArrowUp />}
-                                appearance="primary"
-                                type="submit"
-                                disabled={
-                                    composerDisabled ||
-                                    !ready ||
-                                    !draft.trim() ||
-                                    interactionBusy
-                                }
-                                aria-label="Send message"
-                            />
-                        )}
-                    </div>
-                </form>
-                {notice &&
-                activeRun?.status !== "cancelled" &&
-                activeRun?.status !== "completed" ? (
+                {retry && (
                     <Alert
-                        className="mt-2"
-                        role="alert"
-                        tone="error"
-                        heading={notice}
-                    />
-                ) : (
-                    <p
-                        role="status"
-                        className="text-sm text-muted-foreground empty:hidden not-empty:pt-2"
+                        role={sending ? "status" : "alert"}
+                        tone={sending ? "info" : "warning"}
+                        className="mb-3"
+                        heading={
+                            sending
+                                ? "Retrying your message…"
+                                : "We couldn’t confirm whether your message was sent."
+                        }
                     >
-                        {statusText}
+                        {sending
+                            ? "Checking whether Xenon already received it."
+                            : "You can safely retry without sending it twice."}
+                    </Alert>
+                )}
+                {!(empty && setup === "connect") && (
+                    <form
+                        onSubmit={submit}
+                        className="relative rounded-panel border bg-card px-3 pt-2 pb-3 focus-within:border-ring"
+                    >
+                        <TextArea
+                            label="Message Xenon"
+                            hideLabel
+                            appearance="embedded"
+                            autoGrow
+                            ref={composerInput}
+                            id="chat-composer"
+                            value={draft}
+                            onChange={(event) => setDraft(event.target.value)}
+                            disabled={composerDisabled}
+                            placeholder="Ask Xenon"
+                            enterKeyHint="send"
+                            rows={1}
+                            onKeyDown={(event) => {
+                                if (
+                                    event.key !== "Enter" ||
+                                    event.shiftKey ||
+                                    event.nativeEvent.isComposing ||
+                                    event.nativeEvent.keyCode === 229
+                                )
+                                    return;
+                                event.preventDefault();
+                                if (!event.repeat)
+                                    event.currentTarget.form?.requestSubmit();
+                            }}
+                        />
+                        <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+                            {picker}
+                            {activeRunId ? (
+                                <IconButton
+                                    type="button"
+                                    aria-label="Stop"
+                                    icon={<Square />}
+                                    appearance="primary"
+                                    disabled={activeRun?.cancellation_requested}
+                                    onClick={() => void stop()}
+                                />
+                            ) : retry ? (
+                                <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        appearance="quiet"
+                                        disabled={sending}
+                                        onClick={() => {
+                                            setRetry(null);
+                                            setNotice("");
+                                        }}
+                                    >
+                                        Edit draft
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={!ready || sending}
+                                        onClick={() => void send(retry)}
+                                    >
+                                        Retry send
+                                    </Button>
+                                </div>
+                            ) : (
+                                <IconButton
+                                    icon={<ArrowUp />}
+                                    appearance="primary"
+                                    type="submit"
+                                    disabled={
+                                        composerDisabled ||
+                                        !ready ||
+                                        !draft.trim() ||
+                                        interactionBusy
+                                    }
+                                    aria-label="Send message"
+                                />
+                            )}
+                        </div>
+                    </form>
+                )}
+                {setup === "choose" && (
+                    <p className="mt-3 text-center text-sm text-muted-foreground">
+                        Choose a model to send messages.
                     </p>
+                )}
+                {empty && notice && !retry && (
+                    <Alert role="alert" tone="error" heading={notice} />
                 )}
             </div>
         </section>

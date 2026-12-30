@@ -1373,7 +1373,7 @@ test("returns focus to the header menu after cancelling a rename", async () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-test("offers configuration setup and preserves the native draft limit", async () => {
+test("offers setup instead of a composer when no models exist", async () => {
     installFetch((path) =>
         path === "/api/llm/configurations"
             ? Response.json([])
@@ -1383,6 +1383,21 @@ test("offers configuration setup and preserves the native draft limit", async ()
     );
     render(<Chat initialChatId={null} />);
     await screen.findByText("Connect your first model");
+    expect(
+        screen
+            .getByRole("link", { name: "Add configuration" })
+            .getAttribute("href")
+    ).toBe("/dashboard/settings/llm-configurations");
+    expect(screen.queryByLabelText("Message Xenon")).toBeNull();
+});
+test("blocks submission without an active model and preserves the draft limit", async () => {
+    installFetch((path) =>
+        path === "/api/llm/active"
+            ? Response.json({ configuration: null, switching_blocked: false })
+            : undefined
+    );
+    render(<Chat initialChatId={null} />);
+    await screen.findByText("Choose a model to send messages.");
     const input = screen.getByLabelText("Message Xenon");
     fireEvent.change(input, { target: { value: "unsent" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -1391,11 +1406,6 @@ test("offers configuration setup and preserves the native draft limit", async ()
             .disabled
     ).toBe(true);
     expect(fetch).not.toHaveBeenCalledWith("/api/chats", expect.anything());
-    expect(
-        screen
-            .getByRole("link", { name: "Manage configurations" })
-            .getAttribute("href")
-    ).toBe("/dashboard/settings/llm-configurations");
     expect(
         screen.getByLabelText<HTMLTextAreaElement>("Message Xenon").maxLength
     ).toBe(16000);
