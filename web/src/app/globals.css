@@ -21,8 +21,6 @@
     --color-destructive: var(--compass-color-status-error-text);
     --color-success: var(--compass-color-status-success-text);
     --radius-control: var(--compass-radius-md);
-    --radius-surface: var(--compass-radius-lg);
-    --radius-panel: var(--compass-radius-xl);
     --font-sans: var(--compass-type-body-default-font-family), sans-serif;
 }
 
@@ -81,6 +79,13 @@
 .transcript-prose figure {
     margin-block: 1.5rem;
     min-height: 104px;
+    font:
+        var(--compass-type-label-default-font-weight)
+            var(--compass-type-label-default-font-size)/var(
+                --compass-type-label-default-line-height
+            )
+            var(--compass-type-label-default-font-family),
+        sans-serif;
 }
 
 [role="dialog"].x-dialog {
@@ -186,7 +191,22 @@ article.model-card {
     }
 }
 
-.transcript-prose pre {
+.transcript-prose pre:focus-visible {
+    outline: var(--compass-border-width-strong) solid
+        var(--compass-color-border-focus);
+    outline-offset: var(--compass-space-2);
+}
+[data-compass-mode="dark"] .transcript-prose pre code span {
+    color: var(--shiki-dark) !important;
+}
+.transcript-prose pre,
+.transcript-prose pre code {
+    font:
+        var(--compass-type-mono-code-font-size)/var(
+                --compass-type-mono-code-line-height
+            )
+            var(--compass-type-mono-code-font-family),
+        monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }

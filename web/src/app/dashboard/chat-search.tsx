@@ -559,52 +559,7 @@ export function ChatSearch({
                                     Older messages
                                 </Button>
                             )}
-                            <ol
-                                className="space-y-8"
-                                aria-label="Preview messages"
-                            >
-                                {preview.history.items.map((message) => {
-                                    const matched =
-                                        message.id === preview.hit.message_id;
-                                    return (
-                                        <li
-                                            key={message.id}
-                                            tabIndex={matched ? -1 : undefined}
-                                            ref={matched ? match : undefined}
-                                            className={
-                                                matched
-                                                    ? "rounded-control bg-[var(--compass-color-accent-surface)] p-3"
-                                                    : "py-3"
-                                            }
-                                        >
-                                            <p className="mb-3 text-sm font-semibold text-muted-foreground">
-                                                {message.role === "user"
-                                                    ? "You"
-                                                    : "Xenon"}
-                                                {matched
-                                                    ? " · Search match"
-                                                    : ""}
-                                            </p>
-                                            {message.content.map(
-                                                (part, index) =>
-                                                    part.type === "markdown" ? (
-                                                        <MessageMarkdown
-                                                            key={index}
-                                                            text={part.text}
-                                                        />
-                                                    ) : (
-                                                        <p
-                                                            key={index}
-                                                            className="whitespace-pre-wrap text-sm wrap-anywhere"
-                                                        >
-                                                            {part.text}
-                                                        </p>
-                                                    )
-                                            )}
-                                        </li>
-                                    );
-                                })}
-                            </ol>
+                            <PreviewMessages preview={preview} match={match} />
                             {preview.history.newer_cursor && (
                                 <Button
                                     size="sm"
@@ -647,5 +602,50 @@ export function ChatSearch({
                 </div>
             </Dialog.Content>
         </Dialog.Root>
+    );
+}
+
+function PreviewMessages({
+    preview,
+    match,
+}: {
+    preview: Preview;
+    match: React.RefObject<HTMLLIElement | null>;
+}) {
+    return (
+        <ol className="space-y-8" aria-label="Preview messages">
+            {preview.history.items.map((message) => {
+                const matched = message.id === preview.hit.message_id;
+                return (
+                    <li
+                        key={message.id}
+                        tabIndex={matched ? -1 : undefined}
+                        ref={matched ? match : undefined}
+                        className={
+                            matched
+                                ? "rounded-control bg-[var(--compass-color-accent-surface)] p-3"
+                                : "py-3"
+                        }
+                    >
+                        <p className="mb-3 text-sm font-semibold text-muted-foreground">
+                            {message.role === "user" ? "You" : "Xenon"}
+                            {matched ? " · Search match" : ""}
+                        </p>
+                        {message.content.map((part, index) =>
+                            part.type === "markdown" ? (
+                                <MessageMarkdown key={index} text={part.text} />
+                            ) : (
+                                <p
+                                    key={index}
+                                    className="whitespace-pre-wrap text-sm wrap-anywhere"
+                                >
+                                    {part.text}
+                                </p>
+                            )
+                        )}
+                    </li>
+                );
+            })}
+        </ol>
     );
 }

@@ -10,8 +10,6 @@ import {
     LoaderCircle,
     Info,
     TriangleAlert,
-    ChevronLeft,
-    ChevronRight,
 } from "lucide-react";
 import {
     useCallback,
@@ -33,7 +31,12 @@ import { cn } from "@/lib/utils";
 import { ChatMenu, type ChatAction } from "./chat-management";
 import { useDraft, type Submission, type Turn } from "./drafts";
 import { useModelPicker } from "./active-llm";
-import { MessageActions } from "./message-actions";
+import {
+    acceptTurn,
+    mergeHistory,
+    submissionBody,
+} from "./conversation-history";
+import { MessageActions, MessageVersions } from "./message-actions";
 import {
     chatFetch,
     ChatHttpError,
@@ -60,79 +63,6 @@ function resizeComposer(input: HTMLTextAreaElement) {
     input.style.height = input.scrollHeight + "px";
 }
 
-function submissionBody(submission: Submission) {
-    const path = { expected_leaf_id: submission.leaf };
-    if (submission.operation === "regenerate")
-        return {
-            ...path,
-            operation: submission.operation,
-            target_message_id: submission.target,
-        };
-    const content = [{ type: "text", text: submission.text }];
-    return submission.operation === "edit"
-        ? {
-              ...path,
-              content,
-              operation: submission.operation,
-              target_message_id: submission.target,
-          }
-        : { ...path, content };
-}
-
-function acceptTurn(
-    history: ChatHistory,
-    submission: Submission,
-    run: ChatRun
-): ChatHistory {
-    const reply: ChatMessage = {
-        id: run.output_message_id,
-        role: "assistant",
-        content: [],
-        run,
-    };
-    if (submission.operation === "send") {
-        const pendingId = "pending-" + submission.key;
-        const saved: ChatMessage = {
-            id: run.input_message_id,
-            role: "user",
-            content: [{ type: "text", text: submission.text }],
-            run: null,
-        };
-        // A replay has no optimistic row until the original submission is confirmed.
-        const items = history.items.filter(
-            (item) =>
-                item.id !== pendingId &&
-                item.id !== run.input_message_id &&
-                item.id !== run.output_message_id
-        );
-        return {
-            ...history,
-            leaf_id: run.output_message_id,
-            items: [...items, saved, reply],
-        };
-    }
-
-    // A branch shares the visible prefix before its target. The server supplies fresh
-    // version counts and pagination when the stream ends.
-    const target = history.items.findIndex(
-        (message) => message.id === submission.target
-    );
-    const prefix = target < 0 ? [] : history.items.slice(0, target);
-    if (submission.operation === "edit") {
-        prefix.push({
-            id: run.input_message_id,
-            role: "user",
-            content: [{ type: "text", text: submission.text }],
-            run: null,
-        });
-    }
-    return {
-        leaf_id: run.output_message_id,
-        items: [...prefix, reply],
-        next_cursor: null,
-    };
-}
-
 function runNotice(run: ChatRun, hasText = true) {
     switch (run.status) {
         case "pending":
@@ -152,19 +82,6 @@ function runNotice(run: ChatRun, hasText = true) {
                 return "The response was truncated.";
             return "";
     }
-}
-
-function mergeHistory(current: ChatHistory, latest: ChatHistory): ChatHistory {
-    // Matching the earliest fetched node establishes that its ancestors are unchanged.
-    const first = latest.items[0];
-    if (!first) return latest;
-    const earlier = current.items.findIndex((item) => item.id === first.id);
-    if (earlier <= 0) return latest;
-    return {
-        ...latest,
-        items: [...current.items.slice(0, earlier), ...latest.items],
-        next_cursor: current.next_cursor,
-    };
 }
 
 async function fetchHistory(id: string, signal?: AbortSignal, leaf?: string) {
@@ -1011,71 +928,15 @@ export function Conversation({
                                             )}
                                         {messageEdit?.id !== message.id &&
                                             message.versions && (
-                                                <div
-                                                    role="group"
-                                                    id={
-                                                        "message-versions-" +
-                                                        message.id
+                                                <MessageVersions
+                                                    id={message.id}
+                                                    versions={message.versions}
+                                                    busy={
+                                                        interactionBusy ||
+                                                        !!retry
                                                     }
-                                                    tabIndex={-1}
-                                                    aria-label="Message versions"
-                                                    className="flex items-center gap-1"
-                                                >
-                                                    <Button
-                                                        size="sm"
-                                                        appearance="quiet"
-                                                        aria-label="Previous version"
-                                                        disabled={
-                                                            interactionBusy ||
-                                                            !!retry ||
-                                                            !message.versions
-                                                                .previous_id
-                                                        }
-                                                        onClick={() =>
-                                                            message.versions
-                                                                ?.previous_id &&
-                                                            void switchVersion(
-                                                                message.versions
-                                                                    .previous_id
-                                                            )
-                                                        }
-                                                    >
-                                                        <ChevronLeft
-                                                            size={16}
-                                                        />
-                                                    </Button>
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {
-                                                            message.versions
-                                                                .number
-                                                        }{" "}
-                                                        /{" "}
-                                                        {message.versions.total}
-                                                    </span>
-                                                    <Button
-                                                        size="sm"
-                                                        appearance="quiet"
-                                                        aria-label="Next version"
-                                                        disabled={
-                                                            interactionBusy ||
-                                                            !!retry ||
-                                                            !message.versions
-                                                                .next_id
-                                                        }
-                                                        onClick={() =>
-                                                            message.versions
-                                                                ?.next_id &&
-                                                            void switchVersion(
-                                                                message.versions
-                                                                    .next_id
-                                                            )
-                                                        }
-                                                    >
-                                                        <ChevronRight
-                                                            size={16}
-                                                        />
-                                                    </Button>
-                                                </div>
+                                                    onSwitch={switchVersion}
+                                                />
                                             )}
                                     </div>
                                 </li>

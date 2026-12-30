@@ -1,8 +1,16 @@
 "use client";
 
-import { Check, Copy, Pencil, RotateCcw, type LucideIcon } from "lucide-react";
+import {
+    ChevronLeft,
+    ChevronRight,
+    Check,
+    Copy,
+    Pencil,
+    RotateCcw,
+    type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
-import { IconButton, Tooltip } from "@johnlocke117/compass-ui";
+import { Button, IconButton, Tooltip } from "@johnlocke117/compass-ui";
 import type { ChatMessage } from "@/lib/chat-client";
 
 function ActionIcon({
@@ -103,5 +111,50 @@ export function MessageActions({
                 {copyStatus}
             </span>
         </span>
+    );
+}
+
+export function MessageVersions({
+    id,
+    versions,
+    busy,
+    onSwitch,
+}: {
+    id: string;
+    versions: NonNullable<ChatMessage["versions"]>;
+    busy: boolean;
+    onSwitch: (version: string) => void;
+}) {
+    const { previous_id: previous, next_id: next, number, total } = versions;
+    return (
+        <div
+            role="group"
+            id={"message-versions-" + id}
+            tabIndex={-1}
+            aria-label="Message versions"
+            className="flex items-center gap-1"
+        >
+            <Button
+                size="sm"
+                appearance="quiet"
+                aria-label="Previous version"
+                disabled={busy || !previous}
+                onClick={() => previous && onSwitch(previous)}
+            >
+                <ChevronLeft size={16} />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+                {number} / {total}
+            </span>
+            <Button
+                size="sm"
+                appearance="quiet"
+                aria-label="Next version"
+                disabled={busy || !next}
+                onClick={() => next && onSwitch(next)}
+            >
+                <ChevronRight size={16} />
+            </Button>
+        </div>
     );
 }
