@@ -1,6 +1,22 @@
 # Xenon Roadmap
 
-This document serves as a RoadMap through the lifecycle of this project.
+Xenon starts with a daily-use LLM workspace and grows into a personal AI and knowledge environment. The [product vision](Vision.md) describes the long-term direction.
+
+**Status.** Complete items are shipped or verified. In progress means a foundation is in use and the remaining work is listed explicitly. Planned work is queued. Exploratory work depends on what product needs and experiments justify.
+
+| Stage | Product milestone | Status |
+| --- | --- | --- |
+| 0 | Application Foundations | Complete |
+| A | Mature LLM Workspace | In progress |
+| B | Knowledge Workspace | Planned |
+| C | Intelligent Knowledge | Planned |
+| D | Research Workspace | Planned |
+| E | Memory & Personalization | Planned |
+| F | Creation Workspace | Planned |
+| G | Agent Platform | Planned |
+| H | Advanced AI Infrastructure | Exploratory |
+
+Stages can overlap. Files precede knowledge ingestion, project instructions precede advanced memory, and minimal tool execution and durable runs can land before the research features that depend on them.
 
 ## Release Legend
 
@@ -21,7 +37,9 @@ This document serves as a RoadMap through the lifecycle of this project.
 
 ## Product Roadmap
 
-**Stage 0 — Complete:** Project bootstrap, authentication, CI/CD and the initial Project Halo deployment.
+**Stage 0 — Complete.** Project bootstrap, authentication, CI/CD, the initial Project Halo deployment and initial Compass Design Kit integration.
+
+- [x] Integrate the published Compass UI library into Xenon’s chat, search, settings and authentication experience. The web app uses `@johnlocke117/compass-ui` 0.4.0. Subsequent design and accessibility work continues in A-P6 and A-P7.
 
 > *System Design*   
 >
@@ -163,7 +181,7 @@ Local ARM64 and cluster-targeted `linux/amd64` image build verification is compl
 
 ---
 
-## Stage A — Core LLM Workspace
+## Stage A — Mature LLM Workspace
 
 The core chat workflow includes streaming, editing, regeneration, and branch switching. Chat runs use the account’s active LLM configuration in both the dashboard and the public API. OpenRouter powers cloud chat, and the mock adapter supports local development. [Core Chat Workflow](../Engineering/Core-Chat-Workflow.md)
 
@@ -186,12 +204,12 @@ The core chat workflow includes streaming, editing, regeneration, and branch swi
 ### A.2 — Model interoperability
 
 - [x] OpenRouter cloud chat and a development-only mock adapter through a unified provider interface. Each run records its effective configuration.
-- [x] Responsive configuration cards in Settings with an Add New Configuration card, a shared dialog for creating and editing, and confirmed deletion.
+- [x] Responsive configuration cards in Settings, an Add configuration action, a shared dialog for creating and editing, and confirmed deletion.
 - [x] Show the active configuration in Settings, activate or deactivate it from its card, and switch configurations from the chat composer. Switching is paused while a response is in progress.
 - [x] Search the OpenRouter model catalog or enter a model ID manually. Show available capabilities, context and output limits, and pricing in the form.
 - [x] Configure temperature and maximum output tokens where supported.
 - [x] Bring your own OpenRouter API key, test the connection, and replace saved keys. Xenon encrypts saved keys on the server.
-- [ ] Additional cloud providers and local model support.
+- [ ] Additional cloud providers and local model support (A-P4).
 
 ### A.3 — Advanced conversations
 
@@ -202,31 +220,93 @@ The core chat workflow includes streaming, editing, regeneration, and branch swi
 - [x] Search titles and saved message text in PostgreSQL, with snippets and an option to include archived chats.
 - [x] Jump to matching messages in read-only branch previews, with an explicit action to continue on that branch.
 - [x] Bound search and preview work with candidate, page, concurrency, and database limits. Verify indexed search and broad-query handling on synthetic data.
-- [ ] Folders, tags and collections.
-- [ ] File and image attachments.
-- [ ] Custom instructions and system prompts.
-- [ ] Side-by-side model comparison.
-- [ ] Conversation import and export.
-- [ ] Reusable prompt library.
+- [ ] Folders, tags and collections (A-P2).
+- [ ] File and image attachments (A-P3).
+- [ ] Custom instructions and system prompts (A-P1).
+- [ ] Side-by-side model comparison (A-P6).
+- [ ] Conversation import and export (A-P6).
+- [ ] Reusable prompt library (A-P6).
 
 ### A.4 — Context management
 
 - [x] Assemble bounded model context from the selected conversation path on the server.
-- [ ] Context window management.
-- [ ] Token counting and budgeting.
-- [ ] Conversation truncation strategies.
-- [ ] Context compression and summarization.
-- [ ] Context inspection.
-- [ ] Manual context selection.
+- [ ] Context window management (A-P1).
+- [ ] Token counting and budgeting (A-P1).
+- [ ] Token-aware conversation truncation (A-P1).
+- [ ] Context compression and summarization (after the A-P1 budgeting baseline).
+- [ ] Context inspection (A-P5).
+- [ ] Manual context selection (after the A-P1 budgeting baseline).
 
 ### A.5 — Usage and observability
 
 - [x] Store run outcomes, measured latency, simulated token counts and mock cost in PostgreSQL.
 - [x] Store OpenRouter token usage and cost per run when the provider reports them.
-- [ ] Surface response latency metrics.
-- [ ] Request history.
-- [ ] Usage budgets.
-- [ ] Developer mode for inspecting requests, responses and assembled context.
+- [ ] Surface response latency metrics (A-P5).
+- [ ] Request history (A-P5).
+- [ ] Usage budgets (A-P5).
+- [ ] Developer mode for inspecting requests, responses and assembled context (A-P5).
 
-**Milestone** — Xenon becomes a fully usable, model-agnostic LLM workspace that we can start using every day.
+### Remaining Stage A implementation passes
 
+The existing A.1–A.5 checklist records product capabilities. Use these passes to sequence the remaining work.
+
+| Pass | Status | Scope |
+| --- | --- | --- |
+| A-P1 — Context engine | Next. Bounded context is complete, token-aware assembly is planned. | Normalize requests and system instructions, add account custom instructions, set model-aware budgets, preserve required context, and record selection and estimates. Follow the [Context Engine design plan](Context-Engine-Plan.md). |
+| A-P2 — Projects and organization | Planned | Add personal projects, navigation, project settings and instructions with documented precedence. Move conversations between scopes while retaining ownership, branches and run history. Choose folders, tags or collections based on actual organization needs. Allow future project files, notes, memory, research and artifacts. |
+| A-P3 — File infrastructure and attachments | Planned | Add typed owned file resources, metadata, a pluggable binary store and upload/download/list/delete workflows. Define validation, limits, access, preview and orphan cleanup. Add stable file and image parts, project files and capability-aware adapters. Choose storage against Halo capacity and backup constraints. Defer broad extraction and indexing to B/C. |
+| A-P4 — Model interoperability | In progress. OpenRouter, mock and account-level configuration are complete. | Add practical direct cloud and local endpoints with encrypted BYOK. Normalize capabilities, parts, stream events, finish reasons, errors, usage and costs. Make unsupported capabilities visible, test provider contracts and evaluate per-chat defaults and overrides. Display provider-exposed reasoning summaries or supported response content where available. |
+| A-P5 — Developer experience and usage | In progress. Run settings, selected message IDs and metrics are persisted. | Add run and context inspection, filterable request history, time to first token and throughput where measurable, model/project usage, budgets and alerts. Label missing or estimated usage and cost. Add redacted diagnostics, permission checks, lightweight tracing and evaluation fixtures. |
+| A-P6 — Conversation utilities and polish | In progress. The initial Compass UI and selected responsive and accessibility improvements are complete. | Add prompts, branch-aware import/export, temporary chats with explicit retention and model comparisons. Improve keyboard, mobile and recovery flows. Feed reusable patterns back into Compass. Voice is a lower-priority enhancement. |
+| A-P7 — Stage validation | Planned | Exercise complete journeys and verify authorization, migrations, retention, backup/restore, cancellation, retries and branches. Validate light and dark themes across viewports. Measure Halo resource usage and verify deployment and rollback compatibility. Update the docs and use Xenon for real tasks to identify remaining limitations. |
+
+**Exit milestone** — Xenon is dependable enough to serve as a primary workspace for everyday conversations, technical exploration and project-specific work.
+
+## Stage B — Knowledge Workspace
+
+- Capture Markdown or rich-text notes, snippets, images, PDFs, papers, URLs, saved conversations and highlights. Keep resources accessible independently of chats.
+- Organize a searchable library around projects and appropriate folders, tags, collections and favorites. Add version history, wikilinks, backlinks and explicit relationships.
+- Import and export portable Markdown vaults. Introduce extraction and ingestion jobs with status, provenance and reprocessing.
+
+## Stage C — Intelligent Knowledge
+
+- Add chunking, embeddings, full-text and semantic retrieval, hybrid ranking and optional reranking.
+- Scope retrieval to authorized resources. Ground answers in source spans with citations and integrate retrieval with the shared context engine.
+- Explore related notes, entity extraction, tag suggestions, duplicates and contradictions. Build a knowledge graph from useful explicit and suggested relationships.
+- Evaluate retrieval quality, index lifecycle and failure handling.
+
+## Stage D — Research Workspace
+
+- Start with web-assisted chat, safe fetching and extraction, source display and citations.
+- Add research plans, iterative evidence gathering, source evaluation, contradiction checks and structured reports.
+- Add persistent research sessions, source collections, continuation, topic monitoring and conversion into knowledge. Long-running work needs durable execution and reconnectable progress.
+
+## Stage E — Memory & Personalization
+
+- Start with explicit preferences and memories, then evaluate controlled extraction and suggestions. Make account and project scope, provenance, editing, deletion and retrieved memories visible.
+- Provide temporary interactions and controls to disable memory. Keep intentionally captured knowledge distinct from personalization and treat retrieved content as data.
+- Add goal tracking, review suggestions, quizzes, study paths and understanding-gap identification.
+
+## Stage F — Creation Workspace
+
+- Add independent artifacts for documents, code, diagrams, tables, structured data, reports and interactive visualizations.
+- Link artifacts to chats, projects and knowledge. Support manual and AI-assisted editing, version history, diffs, previews and export.
+- Sandbox interactive execution with clear permissions.
+
+## Stage G — Agent Platform
+
+- Start with single-agent tool calling and normalized tool and event contracts. Add built-in tools, MCP configuration and discovery, connectors and a registry. Integrate Grimoire skills.
+- Enforce per-user and project permissions, secret isolation, approvals for sensitive actions and audit records.
+- Add durable jobs, checkpoints, cancellation and reconnectable events. Build scheduled agents and workflows once those foundations work. Evaluate A2A and external agents later.
+
+## Stage H — Advanced AI Infrastructure
+
+- Explore capability-aware routing, local inference, model serving, prompt caching and performance optimization.
+- Use evaluations, benchmarks and deeper observability to test quantization, batching, KV caching and distributed inference.
+- Consider standalone Rust inference or runtime components when experiments demonstrate a need.
+
+## Engineering principles
+
+Keep the modular monolith and distinguish the application, shared LLM harness and inference layer at the module boundary. Reuse the resource registry, message parts, run records and adapters. Start with PostgreSQL and evaluate pgvector when semantic retrieval is introduced. Design durable execution before long-running product features need it.
+
+Scope access and retrieval, bound requests, encrypt credentials, redact diagnostics and require approval for sensitive actions. Use Halo capacity and day-to-day product needs to guide infrastructure. Develop shared design patterns in Compass, using Penpot for substantial UX work when useful. Maintain Xenon’s own API, migration and release documentation alongside any Atlas or Grimoire integrations. See [High-Level Architecture](../Engineering/High-Level-Architecture.md).

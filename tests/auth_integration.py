@@ -233,11 +233,11 @@ def verify(expire: str) -> None:
             "Create token"
             in client.get(ui + "/dashboard/settings/pats").raise_for_status().text
         )
-        assert (
-            "Add New Configuration"
-            in client.get(ui + "/dashboard/settings/llm-configurations")
-            .raise_for_status()
-            .text
+        model_settings = client.get(
+            ui + "/dashboard/settings/llm-configurations"
+        ).raise_for_status()
+        assert 'id="llm-configurations"' in model_settings.text, (
+            "The authenticated model settings view did not render"
         )
 
         def issue_pat() -> tuple[str, dict[str, str]]:

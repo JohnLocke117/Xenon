@@ -8,12 +8,10 @@ Main Objective: Not to build something Novel. Just start building.
 
 ### The Plan
 
-The Plan with this project is to build a complete Knowledge Management System. On a very high level, manage your knowledge as notes, ingest anything and query on your own vault of knowledge.
+Xenon begins with a daily-use LLM workspace for conversations, technical exploration and project-specific work. It grows into a personal AI and knowledge environment for capturing and organizing notes and files, researching topics, creating persistent artifacts, personalizing interactions and delegating controlled work to agents.
 
-Think of Obsidian with a Complete RAG System built on top of your vault.
+The knowledge workspace keeps documents, web pages, PDFs, code snippets, research papers and saved conversations accessible independently of chat. Indexing and retrieval across that library should help users connect ideas, find evidence and learn from what they have saved.
 
-> Over time, the application should become a unified knowledge platform capable of indexing documents, web pages, PDFs, code snippets, research papers, and conversations. Rather than simply storing information, it should help users discover insights, identify relationships, and build a long-term external memory.
+Xenon also provides a place to develop and evaluate ML systems, LLM infrastructure, retrieval and agent execution. Everyday product needs guide those engineering investments.
 
-
-
-Chat, Deep Research on notes
+See the [product roadmap](Roadmap.md) for sequencing and [knowledge workspace ideas](../Ideation/Phased-Ideas.md) for examples.
