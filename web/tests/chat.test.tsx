@@ -445,14 +445,11 @@ test("replays an ambiguous submission using the same key and saved output", asyn
 });
 
 async function chooseChatAction(title: string, action: string) {
-    fireEvent.click(
-        await screen.findByRole("button", { name: `Actions for ${title}` })
+    fireEvent.keyDown(
+        await screen.findByRole("button", { name: `Actions for ${title}` }),
+        { key: "ArrowDown" }
     );
-    fireEvent.click(
-        within(
-            screen.getByRole("group", { name: "Conversation actions" })
-        ).getByRole("button", { name: action })
-    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 test("renames, archives, restores, and removes a chat with confirmation", async () => {
