@@ -9,7 +9,8 @@ function methods(segments: string[]) {
     const [resource, id, action] = segments;
     if (segments.length === 1) {
         if (resource === "providers") return ["GET"];
-        if (resource === "active") return ["GET", "PUT"];
+        if (resource === "active" || resource === "instructions")
+            return ["GET", "PUT"];
         if (resource === "configurations") return ["GET", "POST"];
         if (resource === "test-connection") return ["POST"];
     }
@@ -71,7 +72,10 @@ async function proxy(request: Request, context: Context) {
         )
             return problem(415, "Send settings as JSON.");
         try {
-            const content = await readBoundedBody(request, 16 * 1024);
+            const content = await readBoundedBody(
+                request,
+                (segments[0] === "instructions" ? 32 : 16) * 1024
+            );
             if (content === null)
                 return problem(413, "The settings request is too large.");
             body = content;

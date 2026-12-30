@@ -4,7 +4,7 @@ SQLAlchemy ORM models for application users
 
 import enum
 
-from sqlalchemy import Enum, String
+from sqlalchemy import Enum, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
@@ -39,6 +39,7 @@ class User(Base):
     # Mapped[str], rather than Mapped[str | None]
 
     user_id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_uuid("user"))
+    custom_instructions: Mapped[str | None] = mapped_column(Text)
     email: Mapped[str] = mapped_column(String, unique=True)
     name: Mapped[str] = mapped_column(String)
     role: Mapped[UserRole] = mapped_column(

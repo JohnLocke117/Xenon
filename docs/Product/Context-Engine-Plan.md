@@ -1,8 +1,8 @@
 # A-P1 — Context Engine
 
-This is the next implementation pass in the [Xenon roadmap](Roadmap.md). Deliver token-aware assembly and account-level custom instructions through the existing dashboard and public API generation paths.
+This plan defines A-P1 in the [Xenon roadmap](Roadmap.md). See the [implementation contract](../Engineering/Core-Chat-Workflow.md#context-budgets-and-custom-instructions) for the chosen budgets, settings endpoint and storage behavior.
 
-## Current contract
+## Baseline before A-P1
 
 - [Run admission](../../backend/src/services/chat_runs.py) locks the active owner and chat, handles idempotency, chooses an input leaf and snapshots the effective provider configuration before streaming. Regeneration reuses the earlier user input and editing creates a new branch.
 - `prepare_run` scans at most 80 ancestors from the input leaf, selects up to 40 eligible messages, skips incomplete assistant replies and persists selected IDs in chronological order. It joins text parts and applies a per-message character cap. Messages are stored as JSONB parts.
@@ -29,7 +29,7 @@ Use additive Alembic changes for optional account instructions and context metad
 - Both authenticated entry points apply instructions from the correct account. Cover unauthorized settings reads and updates, account deletion, older run rows, credential redaction and the absence of duplicated instruction text in diagnostics.
 - Over-budget failures, provider errors, cancellation and interruption reach a valid terminal state or the existing recovery path. Existing dashboard and public API integration tests continue to pass.
 
-## Open decisions
+## Decisions considered
 
 - Choose supported tokenizers and a fallback estimation method, including framing margins and metadata freshness policy.
 - Set the default output reserve, unknown-model safety limits and how explicit caps above a known model limit are reported. Confirm the context policy for aliases and auto-routed models.

@@ -265,6 +265,8 @@ test.each([
     ["GET", "providers"],
     ["GET", "active"],
     ["PUT", "active", '{"configuration_id":null}'],
+    ["GET", "instructions"],
+    ["PUT", "instructions", '{"instructions":"Use short examples."}'],
     ["GET", "configurations"],
     [
         "POST",

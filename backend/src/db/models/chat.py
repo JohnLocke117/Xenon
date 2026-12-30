@@ -145,6 +145,7 @@ class GenerationRun(Timestamps, Base):
     actual_model: Mapped[str | None] = mapped_column(String(255))
     effective_config: Mapped[dict[str, object]] = mapped_column(JSONB)
     context_message_ids: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    context_metadata: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     status: Mapped[RunStatus] = mapped_column(String(16))
     finish_reason: Mapped[str | None] = mapped_column(String(64))
     input_tokens: Mapped[int | None]

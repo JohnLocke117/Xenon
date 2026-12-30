@@ -34,12 +34,15 @@ For local API TLS, mount your trusted localhost certificate chain and private ke
 
 ### Local chat generation
 
-In development, open **Settings → LLM Configurations**, create a **Mock**
+In development, open **Settings → Model configurations**, create a **Mock**
 configuration, and activate it. Send a message from the dashboard to see it stream. Click **Stop** during a response to cancel it and keep the text already
 received. Chats and messages are saved in PostgreSQL, so you can reopen and
 continue a conversation. The test command also runs migration and chat integration
 tests when `XENON_CHAT_TEST_DSN` points to a disposable PostgreSQL 17 database
 with the `xenon_web` role created.
+
+Set **Custom instructions** on the same settings page to apply them to future
+dashboard and public API runs. See the [context and instructions contract](docs/Engineering/Core-Chat-Workflow.md#context-budgets-and-custom-instructions) for the API and budgeting behavior.
 
 | Backend setting | Default | Effect |
 | --- | --- | --- |
@@ -53,7 +56,7 @@ with the `xenon_web` role created.
 | `MOCK_LLM_CHUNK_SIZE` | `8` | Unicode code points per chunk. |
 | `MOCK_LLM_JITTER_MS` | `0` | Maximum seeded variation in each inter-chunk delay. |
 | `MOCK_LLM_SEED` | `42` | Seed used independently for each request. |
-| `MOCK_LLM_RESPONSE_CHARS` | unset | Exact text length for a successful response. Repeats or clips the fixture as needed. |
+| `MOCK_LLM_RESPONSE_CHARS` | unset | Requested text length before the effective output cap. Repeats or clips the fixture as needed. |
 
 Mock settings are copied into each configuration when it is created. The default fixture gives a conversational reply to any prompt. Set
 `MOCK_LLM_FIXTURE=mixed` to verify that assistant replies render Markdown as they

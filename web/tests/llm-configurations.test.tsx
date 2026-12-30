@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { LLMConfigurations } from "@/app/dashboard/settings/llm-configurations";
+import { CustomInstructions } from "@/app/dashboard/settings/custom-instructions";
 import type { ActiveConfiguration, LLMConfiguration } from "@/lib/llm-client";
 
 afterEach(() => {
@@ -363,3 +364,74 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
         )
     );
 });
+
+test("saves and clears account instructions from model settings", async () => {
+    const fetcher = vi.fn(async (_path: string, request?: RequestInit) => {
+        const { instructions } = JSON.parse(String(request?.body));
+        return Response.json({ instructions: instructions.trim() || null });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    render(<CustomInstructions initialValue="" />);
+
+    const field = screen.getByRole("textbox", { name: "Instructions" });
+    const save = screen.getByRole("button", { name: "Save instructions" });
+    fireEvent.change(field, { target: { value: "Use numbered steps." } });
+    fireEvent.click(save);
+    expect(await screen.findByRole("status")).toHaveProperty(
+        "textContent",
+        "Instructions saved."
+    );
+    expect(fetcher).toHaveBeenCalledWith("/api/llm/instructions", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions: "Use numbered steps." }),
+    });
+
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(save);
+    expect(await screen.findByRole("status")).toHaveProperty(
+        "textContent",
+        "Instructions cleared."
+    );
+});
+
+test.each([
+    [401, "Sign in again to save your instructions."],
+    [403, "Sign in again to save your instructions."],
+    [503, "Custom instructions could not be saved."],
+    [null, "Custom instructions could not be saved."],
+] as const)(
+    "keeps the instruction draft after a failed save (%s)",
+    async (status, message) => {
+        const fetcher = vi.fn<typeof fetch>();
+        if (status === null)
+            fetcher.mockRejectedValueOnce(new Error("offline"));
+        else fetcher.mockResolvedValueOnce(new Response(null, { status }));
+        fetcher.mockResolvedValueOnce(
+            Response.json({ instructions: "My draft" })
+        );
+        vi.stubGlobal("fetch", fetcher);
+        render(<CustomInstructions initialValue="Previous instructions" />);
+
+        const field = screen.getByRole<HTMLInputElement>("textbox", {
+            name: "Instructions",
+        });
+        fireEvent.change(field, { target: { value: "My draft" } });
+        fireEvent.click(
+            screen.getByRole("button", { name: "Save instructions" })
+        );
+        expect(await screen.findByRole("alert")).toHaveProperty(
+            "textContent",
+            message
+        );
+        expect(field.value).toBe("My draft");
+        fireEvent.click(
+            screen.getByRole("button", { name: "Save instructions" })
+        );
+        expect(await screen.findByRole("status")).toHaveProperty(
+            "textContent",
+            "Instructions saved."
+        );
+        expect(screen.queryByRole("alert")).toBeNull();
+    }
+);

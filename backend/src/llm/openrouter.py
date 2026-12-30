@@ -103,15 +103,17 @@ class OpenRouterProvider:
         self.key = key
 
     async def generate(self, request: ChatRequest) -> AsyncGenerator[Event]:
+        messages = [message.model_dump() for message in request.messages]
+        if request.system_instructions is not None:
+            messages.insert(0, {"role": "system", "content": request.system_instructions})
         payload: dict[str, object] = {
             "model": self.model,
-            "messages": [message.model_dump() for message in request.messages],
+            "messages": messages,
+            "max_tokens": request.max_output_tokens,
             "stream": True,
             "stream_options": {"include_usage": True},
             "provider": {"allow_fallbacks": False, "require_parameters": True},
         }
-        if self.parameters.max_output_tokens is not None:
-            payload["max_tokens"] = self.parameters.max_output_tokens
         if self.parameters.temperature is not None:
             payload["temperature"] = self.parameters.temperature
         started = monotonic()

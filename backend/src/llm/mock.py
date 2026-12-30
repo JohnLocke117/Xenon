@@ -46,6 +46,10 @@ class MockProvider:
             text = ""
         if scenario == "truncated":
             text = text[: len(text) // 2]
+        output_limit = request.max_output_tokens * 4
+        capped = len(text) > output_limit
+        text = text[:output_limit]
+        instruction_chars = len(request.system_instructions or "")
         rng = Random(settings.mock_llm_seed)
         chunk_size = settings.mock_llm_chunk_size
         if scenario == "error_midstream" and len(text) > 1:
@@ -66,9 +70,10 @@ class MockProvider:
         if scenario == "error_midstream":
             raise ProviderError(502, "provider_error", "The model stopped unexpectedly.")
         yield Done(
-            finish_reason="length" if scenario == "truncated" else "stop",
+            finish_reason="length" if capped or scenario == "truncated" else "stop",
             usage=Usage(
-                input_tokens=sum((len(message.content) + 3) // 4 for message in request.messages),
+                input_tokens=(instruction_chars + 3) // 4
+                + sum((len(message.content) + 3) // 4 for message in request.messages),
                 output_tokens=(len(text) + 3) // 4,
                 simulated=True,
                 cost_usd=0,

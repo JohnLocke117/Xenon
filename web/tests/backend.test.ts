@@ -6,6 +6,7 @@ import {
     provisionUser,
     patRequest,
     loadPATPage,
+    llmRequest,
 } from "@/lib/backend";
 import { resolveSession, revoke } from "@/lib/store";
 
@@ -129,5 +130,41 @@ test("chat proxy uses caller credentials and preserves abort and concurrency con
     expect(revoke).toHaveBeenCalledWith("session");
     vi.mocked(resolveSession).mockResolvedValueOnce(null);
     expect((await chatRequest(operation)).status).toBe(401);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test("LLM settings use the current session for both dashboard reads and mutations", async () => {
+    fetcher.mockResolvedValueOnce(Response.json({ instructions: null }));
+    const read = await llmRequest("instructions", "GET");
+    expect(await read.json()).toEqual({ instructions: null });
+    const [url, options] = fetcher.mock.calls[0];
+    expect(url).toBe("https://api.invalid/api/v1/llm/instructions");
+    expect(options).toMatchObject({
+        method: "GET",
+        cache: "no-store",
+        headers: { Authorization: "Bearer access" },
+        signal: expect.any(AbortSignal),
+    });
+
+    const abort = new AbortController();
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const saved = await llmRequest(
+        "instructions",
+        "PUT",
+        '{"instructions":null}',
+        abort.signal
+    );
+    expect(saved.status).toBe(401);
+    const [, mutation] = fetcher.mock.calls[1];
+    expect(mutation).toMatchObject({
+        method: "PUT",
+        body: '{"instructions":null}',
+    });
+    abort.abort();
+    expect(mutation?.signal?.aborted).toBe(true);
+    expect(revoke).toHaveBeenCalledWith("session");
+
+    vi.mocked(resolveSession).mockResolvedValueOnce(null);
+    expect((await llmRequest("instructions", "GET")).status).toBe(401);
     expect(fetcher).toHaveBeenCalledTimes(2);
 });

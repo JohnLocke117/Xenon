@@ -11,12 +11,16 @@ import AuthError from "@/app/auth/error/page";
 import LandingPage from "@/app/page";
 import { continueWithKeycloak } from "@/app/auth/actions";
 import Layout from "@/app/layout";
-import { loadPATPage, profile } from "@/lib/backend";
+import { llmRequest, loadPATPage, profile } from "@/lib/backend";
 import { auth, signIn } from "@/auth";
 
 vi.mock("@/auth", () => ({ auth: vi.fn(), signIn: vi.fn() }));
 vi.mock("@/app/actions/logout", () => ({ logout: vi.fn() }));
-vi.mock("@/lib/backend", () => ({ loadPATPage: vi.fn(), profile: vi.fn() }));
+vi.mock("@/lib/backend", () => ({
+    loadPATPage: vi.fn(),
+    profile: vi.fn(),
+    llmRequest: vi.fn(),
+}));
 vi.mock("@/lib/config", () => ({
     config: () => ({ auth: { activity_seconds: 30 } }),
 }));
@@ -84,7 +88,12 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     expect(shell).toContain('href="/dashboard/settings/pats"');
     expect(shell).toContain('aria-current="page"');
 
+    vi.mocked(llmRequest).mockResolvedValue(
+        Response.json({ instructions: "Use numbered steps." })
+    );
     const models = renderToStaticMarkup(await LLMConfigurationsPage());
+    expect(models).toContain("Custom instructions");
+    expect(models).toContain("Use numbered steps.");
     expect(models).toContain("Model configurations");
     expect(models).toContain("Add configuration");
     expect(vi.mocked(loadPATPage)).not.toHaveBeenCalled();
