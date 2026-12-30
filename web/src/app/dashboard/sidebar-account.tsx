@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { DoorOpen, LogOut, Settings, ChevronsUpDown } from "lucide-react";
-import { DropdownMenu, NavigationItem } from "@johnlocke117/compass-ui";
+import { DropdownMenu } from "@johnlocke117/compass-ui";
 import { settingsPaths } from "./settings/paths";
 
 export function SidebarAccount({
@@ -60,12 +61,14 @@ export function SidebarAccount({
                     },
                 ]}
             />
-            <NavigationItem
-                layout="rail"
+            <Link
                 href={exitSettings ? "/dashboard" : settingsPaths.general}
-                label={shortcutLabel}
-                icon={<ShortcutIcon />}
-            />
+                aria-label={shortcutLabel}
+                title={shortcutLabel}
+                className="grid size-10 place-items-center hover:bg-accent"
+            >
+                <ShortcutIcon size={18} />
+            </Link>
         </footer>
     );
 }

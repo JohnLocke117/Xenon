@@ -196,6 +196,7 @@ export function useModelPicker({
     );
     return {
         picker,
+        ready: !!selected && !loadError && !switching,
         setup:
             !active || selected || !configs || error
                 ? null

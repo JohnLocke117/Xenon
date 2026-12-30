@@ -158,6 +158,7 @@ test("Enter creates a chat and sends the first draft without remounting the comp
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a chat" })).toBeNull();
     expect(composer.disabled).toBe(false);
+    await screen.findByText("mock", { selector: "span" });
     const text = "First line\nSecond line";
     fireEvent.change(composer, { target: { value: text } });
     fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
@@ -215,6 +216,7 @@ test("keeps the first draft available when creating a chat fails", async () => {
             );
     }, []);
     render(<Chat initialChatId={null} />);
+    await screen.findByText("mock", { selector: "span" });
     compose("Keep my first draft");
 
     await screen.findByText("Could not create chat.");
@@ -1381,6 +1383,14 @@ test("offers configuration setup and preserves the native draft limit", async ()
     );
     render(<Chat initialChatId={null} />);
     await screen.findByText("Connect your first model");
+    const input = screen.getByLabelText("Message Xenon");
+    fireEvent.change(input, { target: { value: "unsent" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Send message" })
+            .disabled
+    ).toBe(true);
+    expect(fetch).not.toHaveBeenCalledWith("/api/chats", expect.anything());
     expect(
         screen
             .getByRole("link", { name: "Manage configurations" })

@@ -1,3 +1,4 @@
+import { DraftProvider } from "./drafts";
 import type { ReactNode } from "react";
 import { logout } from "@/app/actions/logout";
 
@@ -11,7 +12,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
                     await logout();
                 }}
             />
-            {children}
+            <DraftProvider>{children}</DraftProvider>
         </>
     );
 }

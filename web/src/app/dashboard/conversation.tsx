@@ -22,6 +22,7 @@ import {
 } from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
 import { ChatMenu, type ChatAction } from "./chat-management";
+import { useDraft } from "./drafts";
 import { useModelPicker } from "./active-llm";
 import { MessageActions } from "./message-actions";
 import {
@@ -235,7 +236,7 @@ export function Conversation({
     reportError,
 }: Props) {
     const [history, setHistory] = useState<ChatHistory>(EMPTY_HISTORY);
-    const [draft, setDraft] = useState("");
+    const { draft, setDraft, promote } = useDraft(chatId);
     const [notice, setNotice] = useState("");
     const [sending, setSending] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
@@ -385,6 +386,7 @@ export function Conversation({
 
     async function send(submission: Submission) {
         if (
+            !ready ||
             (chatId && !chat) ||
             chat?.archived_at ||
             (!chatId && submission.operation !== "send") ||
@@ -421,6 +423,7 @@ export function Conversation({
                 const created = await createChat(requestController.signal);
                 if (requestController.signal.aborted) return;
                 targetId = created.id;
+                promote(targetId);
                 createdChatId.current = targetId;
                 onChatCreated(created);
             }
@@ -440,7 +443,7 @@ export function Conversation({
                     ?.includes("application/json")
             ) {
                 accepted = readRun(await response.json());
-                if (submission.operation === "send") setDraft("");
+                if (submission.operation === "send") setDraft("", targetId);
                 if (submission.operation === "edit") setMessageEdit(null);
                 await load(targetId, requestController.signal, branch);
                 onChanged();
@@ -452,7 +455,7 @@ export function Conversation({
                 if (event.type === "accepted") {
                     accepted = event.run;
                     const run = event.run;
-                    if (submission.operation === "send") setDraft("");
+                    if (submission.operation === "send") setDraft("", targetId);
                     if (submission.operation === "edit") setMessageEdit(null);
                     setHistory((current) =>
                         acceptTurn(current, submission, run)
@@ -619,7 +622,7 @@ export function Conversation({
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const text = draft.trim();
-        if (text && !composerDisabled && !interactionBusy)
+        if (ready && text && !composerDisabled && !interactionBusy)
             startTurn({ operation: "send", text });
     }
 
@@ -641,7 +644,7 @@ export function Conversation({
         switching ||
         !!retry;
     const empty = history.items.length === 0 && (!chatId || !!chat);
-    const { picker, setup } = useModelPicker({
+    const { picker, setup, ready } = useModelPicker({
         busy: sending || !!activeRunId,
         switching: switchingModel,
         onSwitchingChange: setSwitchingModel,
@@ -1016,6 +1019,7 @@ export function Conversation({
                                 type="submit"
                                 disabled={
                                     composerDisabled ||
+                                    !ready ||
                                     !draft.trim() ||
                                     interactionBusy
                                 }
