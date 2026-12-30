@@ -1,5 +1,8 @@
+# Knowledge workspace ideas
+
+These sketches explore the knowledge and learning features in stages B, C and E of the [product roadmap](../Product/Roadmap.md).
+
 ## Phase 1 — Capture
-This is the MVP.
 
 Knowledge comes from:
 
@@ -81,7 +84,7 @@ Hybrid Search
 Filters
 Saved Searches
 Search Ranking
-Phase 5 — Enrichment
+## Phase 5 — Enrichment
 
 Imagine uploading a PDF.
 
@@ -110,7 +113,7 @@ We ask:
 
 "What were the differences between TCP Reno and Cubic?"
 
-The system searches everything you've ever stored.
+The system searches the relevant resources you can access.
 
 
 ## Phase 7 — Learning
