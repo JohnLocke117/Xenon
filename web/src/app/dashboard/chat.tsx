@@ -59,6 +59,7 @@ export function Chat({
         switching: boolean;
     } | null>(null);
     const [actionDialog, setActionDialog] = useState<{
+        opener: HTMLButtonElement;
         action: "rename" | "delete";
         chat: SavedChat;
     } | null>(null);
@@ -338,11 +339,15 @@ export function Chat({
         }
     }
 
-    function manageChat(chat: SavedChat, action: ChatAction) {
+    function manageChat(
+        chat: SavedChat,
+        action: ChatAction,
+        opener: HTMLButtonElement
+    ) {
         setManagementError("");
         if (action === "archive")
             void changeChat(chat, { archived: !chat.archived_at });
-        else setActionDialog({ action, chat });
+        else setActionDialog({ action, chat, opener });
     }
 
     const actionStyle = workspaceActionClassName;
@@ -361,7 +366,6 @@ export function Chat({
             <div className="grid shrink-0 gap-1 px-[9px] py-3">
                 <button
                     type="button"
-
                     className={actionStyle}
                     aria-label={creating ? "Creating chat…" : "New chat"}
                     title={expanded ? undefined : "New chat"}
@@ -486,8 +490,8 @@ export function Chat({
                                             !!managing || !!busy?.pathBusy
                                         }
                                         onSelect={() => select(item.id)}
-                                        onAction={(action) =>
-                                            manageChat(chat, action)
+                                        onAction={(action, opener) =>
+                                            manageChat(chat, action, opener)
                                         }
                                     />
                                 );
@@ -551,6 +555,7 @@ export function Chat({
                 )}
                 <div className="min-h-0 flex-1">
                     <Conversation
+                        onAction={manageChat}
                         key={conversationKey}
                         chatId={selected}
                         chat={currentChat}
@@ -570,6 +575,7 @@ export function Chat({
             </div>
             {actionDialog && (
                 <ChatActionDialog
+                    opener={actionDialog.opener}
                     key={actionDialog.action + actionDialog.chat.id}
                     action={actionDialog.action}
                     chat={actionDialog.chat}
@@ -607,10 +613,8 @@ export function Chat({
                     }}
                     onClose={() => {
                         setSearching(false);
-                        (desktop
-                            ? searchTrigger
-                            : drawerTrigger
-                        ).current?.focus();
+                        const trigger = desktop ? searchTrigger : drawerTrigger;
+                        requestAnimationFrame(() => trigger.current?.focus());
                     }}
                     reportError={reportError}
                 />

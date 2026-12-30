@@ -11,14 +11,12 @@ import {
     type LLMConfiguration,
 } from "@/lib/llm-client";
 
-export function ModelPicker({
+export function useModelPicker({
     busy,
-
     switching,
     onSwitchingChange,
 }: {
     busy: boolean;
-
     switching: boolean;
     onSwitchingChange: (switching: boolean) => void;
 }) {
@@ -132,7 +130,7 @@ export function ModelPicker({
             ? `${c.model} · ${c.name}`
             : c.model,
     }));
-    return (
+    const picker = (
         <>
             {error && (
                 <Alert
@@ -156,7 +154,7 @@ export function ModelPicker({
             )}
             {!options.length && configs && !error ? (
                 <Link className="text-sm underline" href={settingsPaths.models}>
-                    Connect your first model
+                    Manage configurations
                 </Link>
             ) : (
                 <Select
@@ -196,4 +194,13 @@ export function ModelPicker({
             )}
         </>
     );
+    return {
+        picker,
+        setup:
+            !active || selected || !configs || error
+                ? null
+                : options.length
+                  ? "choose"
+                  : "connect",
+    };
 }

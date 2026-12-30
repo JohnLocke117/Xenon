@@ -4,7 +4,6 @@ import { Button, EmptyState, Card } from "@johnlocke117/compass-ui";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { cn } from "@/lib/utils";
 import {
     llm,
     providerName,
@@ -22,9 +21,6 @@ import { ConfigurationDialog } from "./llm-configuration-dialog";
 
 const unavailable: Catalog = { models: [], freshness: "unavailable" };
 const providerPath = "models/openrouter";
-const cardMotion =
-    "motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:scale-[1.02]";
-
 export function LLMConfigurations() {
     const [configs, setConfigs] = useState<LLMConfiguration[] | null>(null);
     const [active, setActive] = useState<ActiveConfiguration | null>(null);
@@ -221,10 +217,7 @@ export function LLMConfigurations() {
                                         ? { tone: "success", label: "Active" }
                                         : undefined
                                 }
-                                className={cn(
-                                    "relative flex flex-col gap-4 pe-14",
-                                    cardMotion
-                                )}
+                                className="relative"
                             >
                                 <button
                                     type="button"
@@ -240,23 +233,20 @@ export function LLMConfigurations() {
                                     }
                                 />
                                 <div className="space-y-2">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="absolute top-4 end-4">
-                                            {" "}
-                                            <ConfigurationDeleteButton
-                                                name={item.name}
-                                                active={selected}
-                                                disabled={busy}
-                                                className="relative z-20"
-                                                onClick={(event) =>
-                                                    setAction({
-                                                        kind: "delete",
-                                                        configuration: item,
-                                                        opener: event.currentTarget,
-                                                    })
-                                                }
-                                            />
-                                        </div>
+                                    <div className="absolute top-4 end-4">
+                                        <ConfigurationDeleteButton
+                                            name={item.name}
+                                            active={selected}
+                                            disabled={busy}
+                                            className="relative z-20"
+                                            onClick={(event) =>
+                                                setAction({
+                                                    kind: "delete",
+                                                    configuration: item,
+                                                    opener: event.currentTarget,
+                                                })
+                                            }
+                                        />
                                     </div>
                                     <p className="text-sm text-muted-foreground">
                                         <span className="block font-medium">

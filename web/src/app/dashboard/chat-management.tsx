@@ -5,7 +5,7 @@ import {
     Trash2,
     Ellipsis,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import {
     Button,
     IconButton,
@@ -32,7 +32,7 @@ export function ChatRow({
     renameDisabled: boolean;
     mutationDisabled: boolean;
     onSelect: () => void;
-    onAction: (action: ChatAction) => void;
+    onAction: (action: ChatAction, opener: HTMLButtonElement) => void;
 }) {
     return (
         <li
@@ -49,56 +49,18 @@ export function ChatRow({
             >
                 {chat.title}
             </button>
-            <DropdownMenu
-                menuLabel="Conversation actions"
-                side="right"
-                align="start"
-                trigger={
-                    <IconButton
-                        aria-label={`Actions for ${chat.title}`}
-                        size="sm"
-                        appearance="quiet"
-                        icon={<Ellipsis />}
-                        className={cn(
-                            !selected &&
-                                "md:pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
-                        )}
-                    />
-                }
-                commands={[
-                    {
-                        id: "rename",
-                        label: "Rename",
-                        icon: <Pencil />,
-                        disabled: renameDisabled,
-                        onSelect: () => onAction("rename"),
-                    },
-                    {
-                        id: "archive",
-                        label: chat.archived_at ? "Restore" : "Archive",
-                        icon: chat.archived_at ? (
-                            <ArchiveRestore />
-                        ) : (
-                            <Archive />
-                        ),
-                        disabled: mutationDisabled,
-                        onSelect: () => onAction("archive"),
-                    },
-                    {
-                        id: "delete",
-                        label: "Delete",
-                        intent: "destructive",
-                        separatorBefore: true,
-                        icon: <Trash2 />,
-                        disabled: mutationDisabled,
-                        onSelect: () => onAction("delete"),
-                    },
-                ]}
+            <ChatMenu
+                chat={chat}
+                selected={selected}
+                renameDisabled={renameDisabled}
+                mutationDisabled={mutationDisabled}
+                onAction={onAction}
             />
         </li>
     );
 }
 export function ChatActionDialog({
+    opener,
     action,
     chat,
     busy,
@@ -106,6 +68,7 @@ export function ChatActionDialog({
     onConfirm,
     onClose,
 }: {
+    opener: HTMLButtonElement;
     action: DialogAction;
     chat: SavedChat;
     busy: boolean;
@@ -113,6 +76,14 @@ export function ChatActionDialog({
     onConfirm: (title: string) => void;
     onClose: () => void;
 }) {
+    useEffect(
+        () => () => {
+            queueMicrotask(() => {
+                if (opener.isConnected) opener.focus();
+            });
+        },
+        [opener]
+    );
     const titleInput = useRef<HTMLInputElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
     const [title, setTitle] = useState(chat.title);
@@ -185,5 +156,67 @@ export function ChatActionDialog({
                 </form>
             </Dialog.Content>
         </Dialog.Root>
+    );
+}
+export function ChatMenu({
+    chat,
+    renameDisabled,
+    mutationDisabled,
+    onAction,
+    selected,
+    header = false,
+}: Omit<Parameters<typeof ChatRow>[0], "onSelect"> & { header?: boolean }) {
+    const trigger = useRef<HTMLButtonElement>(null);
+    function choose(action: ChatAction) {
+        if (trigger.current) onAction(action, trigger.current);
+    }
+    return (
+        <DropdownMenu
+            menuLabel="Conversation actions"
+            side={header ? "bottom" : "right"}
+            align={header ? "end" : "start"}
+            trigger={
+                <IconButton
+                    ref={trigger}
+                    aria-label={
+                        header
+                            ? "Manage conversation"
+                            : `Actions for ${chat.title}`
+                    }
+                    size="sm"
+                    appearance="quiet"
+                    icon={<Ellipsis />}
+                    className={cn(
+                        !selected &&
+                            "md:pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
+                    )}
+                />
+            }
+            commands={[
+                {
+                    id: "rename",
+                    label: "Rename",
+                    icon: <Pencil />,
+                    disabled: renameDisabled,
+                    onSelect: () => choose("rename"),
+                },
+                {
+                    id: "archive",
+                    label: chat.archived_at ? "Restore" : "Archive",
+                    icon: chat.archived_at ? <ArchiveRestore /> : <Archive />,
+                    disabled: mutationDisabled,
+                    onSelect: () => choose("archive"),
+                },
+                {
+                    id: "delete",
+                    label: "Delete",
+                    intent: "destructive",
+                    separatorBefore: true,
+                    icon: <Trash2 />,
+                    disabled: mutationDisabled,
+                    onSelect: () => choose("delete"),
+                },
+            ]}
+        />
     );
 }

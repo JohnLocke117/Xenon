@@ -2,7 +2,7 @@
 
 import { createCodePlugin } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Square, Box } from "lucide-react";
 import {
     useCallback,
     useEffect,
@@ -12,10 +12,17 @@ import {
     type FormEvent,
 } from "react";
 import { Streamdown } from "streamdown";
-import { Button, Alert } from "@johnlocke117/compass-ui";
-import { TextArea, IconButton, CodeBlock } from "@johnlocke117/compass-ui";
+import {
+    Button,
+    Alert,
+    EmptyState,
+    TextArea,
+    IconButton,
+    CodeBlock,
+} from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
-import { ModelPicker } from "./active-llm";
+import { ChatMenu, type ChatAction } from "./chat-management";
+import { useModelPicker } from "./active-llm";
 import { MessageActions } from "./message-actions";
 import {
     chatFetch,
@@ -193,6 +200,11 @@ async function readConversation(id: string, signal?: AbortSignal) {
 }
 
 type Props = {
+    onAction: (
+        chat: SavedChat,
+        action: ChatAction,
+        opener: HTMLButtonElement
+    ) => void;
     chatId: string | null;
     chat: SavedChat | null;
     onChatChange: (chat: SavedChat) => void;
@@ -210,6 +222,7 @@ type Props = {
 };
 
 export function Conversation({
+    onAction,
     chatId,
     chat,
     onChatChange,
@@ -249,6 +262,8 @@ export function Conversation({
 
     useLayoutEffect(() => {
         const input = composerInput.current;
+        // Keep the native input limit without adding a counter to the compact composer.
+        if (input) input.maxLength = 16_000;
         if (input && !window.CSS?.supports("field-sizing", "content"))
             resizeComposer(input);
     }, [draft]);
@@ -626,6 +641,11 @@ export function Conversation({
         switching ||
         !!retry;
     const empty = history.items.length === 0 && (!chatId || !!chat);
+    const { picker, setup } = useModelPicker({
+        busy: sending || !!activeRunId,
+        switching: switchingModel,
+        onSwitchingChange: setSwitchingModel,
+    });
     const statusText =
         notice ||
         (activeRun && runNotice(activeRun, !!lastMessage?.content.length)) ||
@@ -646,6 +666,18 @@ export function Conversation({
                     <h1 className="min-w-0 text-base font-semibold wrap-anywhere">
                         {chat.title}
                     </h1>
+                    <div className="ms-auto">
+                        <ChatMenu
+                            header
+                            selected
+                            chat={chat}
+                            renameDisabled={managing || switching}
+                            mutationDisabled={interactionBusy}
+                            onAction={(action, opener) =>
+                                onAction(chat, action, opener)
+                            }
+                        />
+                    </div>
                 </header>
             )}
             <div
@@ -747,7 +779,6 @@ export function Conversation({
                                                 hideLabel
                                                 ref={messageEditor}
                                                 label="Edit message"
-
                                                 maxLength={16_000}
                                                 value={messageEdit.text}
                                                 disabled={sending || !!retry}
@@ -763,7 +794,6 @@ export function Conversation({
                                                 <Button
                                                     type="submit"
                                                     size="sm"
-
                                                     disabled={
                                                         interactionBusy ||
                                                         !!retry ||
@@ -776,7 +806,6 @@ export function Conversation({
                                                     type="button"
                                                     size="sm"
                                                     appearance="quiet"
-
                                                     disabled={sending}
                                                     onClick={() =>
                                                         setMessageEdit(null)
@@ -838,7 +867,6 @@ export function Conversation({
                                                     <Button
                                                         size="sm"
                                                         appearance="quiet"
-
                                                         aria-label="Previous version"
                                                         disabled={
                                                             interactionBusy ||
@@ -867,7 +895,6 @@ export function Conversation({
                                                     <Button
                                                         size="sm"
                                                         appearance="quiet"
-
                                                         aria-label="Next version"
                                                         disabled={
                                                             interactionBusy ||
@@ -898,19 +925,32 @@ export function Conversation({
             <div
                 className={cn(
                     "mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
-                    empty && "my-auto py-8 sm:py-8"
+                    empty && "my-auto pt-4 pb-8"
                 )}
             >
-                {empty && (
-                    <div className="mb-6 flex flex-col items-center gap-3 text-center">
-                        <h2 className="font-editorial text-4xl sm:text-[40px] leading-12">
-                            What’s on your mind?
-                        </h2>
-                    </div>
+                {empty && setup ? (
+                    <EmptyState
+                        className="mb-8"
+                        layout="onboarding"
+                        icon={<Box />}
+                        heading={
+                            setup === "connect"
+                                ? "Connect your first model"
+                                : "Choose a saved model"
+                        }
+                    />
+                ) : (
+                    empty && (
+                        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+                            <h2 className="font-editorial text-4xl sm:text-[40px] leading-12">
+                                What’s on your mind?
+                            </h2>
+                        </div>
+                    )
                 )}
                 <form
                     onSubmit={submit}
-                    className="relative rounded-panel border bg-card p-3 focus-within:border-ring"
+                    className="relative rounded-panel border bg-card px-3 pt-2 pb-3 focus-within:border-ring"
                 >
                     <TextArea
                         label="Message Xenon"
@@ -921,7 +961,6 @@ export function Conversation({
                         id="chat-composer"
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
-                        maxLength={16_000}
                         disabled={composerDisabled}
                         placeholder="Ask Xenon"
                         enterKeyHint="send"
@@ -939,13 +978,8 @@ export function Conversation({
                                 event.currentTarget.form?.requestSubmit();
                         }}
                     />
-                    <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-                        <ModelPicker
-                            busy={sending || !!activeRunId}
-
-                            switching={switchingModel}
-                            onSwitchingChange={setSwitchingModel}
-                        />
+                    <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+                        {picker}
                         {activeRunId ? (
                             <Button
                                 type="button"

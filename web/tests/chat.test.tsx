@@ -103,9 +103,23 @@ function installFetch(
     const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
         const reply = await endpoint(path, options);
         if (reply) return reply;
+        if (path === "/api/llm/configurations")
+            return Response.json([
+                {
+                    id: "test",
+                    name: "Default",
+                    model: "mock",
+                    provider: "mock",
+                },
+            ]);
         if (path === "/api/llm/active")
             return Response.json({
-                configuration: null,
+                configuration: {
+                    id: "test",
+                    name: "Default",
+                    model: "mock",
+                    provider: "mock",
+                },
                 switching_blocked: false,
             });
         if (path.startsWith("/api/chats?"))
@@ -528,7 +542,7 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     fireEvent.change(search.getByRole("searchbox"), {
         target: { value: "Project notes" },
     });
-    fireEvent.click(search.getByRole("checkbox", { name: "Archived Chats" }));
+    fireEvent.mouseDown(search.getByRole("tab", { name: "Archived Chats" }));
     fireEvent.click(
         within(
             await search.findByRole("list", { name: "Search results" })
@@ -1234,17 +1248,15 @@ test("shows recent chats immediately and retains them while Archive loads", asyn
         fetcher.mock.calls.filter(([path]) => path.startsWith("/api/chats?"))
     ).toHaveLength(1);
 
-    const archive = search.getByRole("checkbox", {
+    const archive = search.getByRole("tab", {
         name: "Archived Chats",
     });
-    fireEvent.click(archive);
-    expect(search.getByRole("list", { name: "Recent conversations" })).toBe(
-        recent
-    );
+    fireEvent.mouseDown(archive);
     expect(
-        within(recent).getByRole("button", { name: saved.title })
+        within(
+            search.getByRole("list", { name: "Recent conversations" })
+        ).getByRole("button", { name: saved.title })
     ).toBeTruthy();
-
     await act(async () => {
         resolveArchive(Response.json({ items: [archived], next_cursor: null }));
     });
@@ -1257,7 +1269,7 @@ test("shows recent chats immediately and retains them while Archive loads", asyn
         overlay
     );
 
-    fireEvent.click(archive);
+    fireEvent.mouseDown(search.getByRole("tab", { name: "Recent" }));
     expect(search.queryByRole("button", { name: /Older project/ })).toBeNull();
     expect(search.getByRole("button", { name: saved.title })).toBeTruthy();
 });
@@ -1330,7 +1342,7 @@ test("searches only archived chats when requested and opens a title hit", async 
         target: { value: "Rome" },
     });
     await screen.findByText("No conversations matched.");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Archived Chats" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Archived Chats" }));
     fireEvent.click(
         await screen.findByRole("button", { name: "More results" })
     );
@@ -1343,4 +1355,38 @@ test("searches only archived chats when requested and opens a title hit", async 
     expect(
         fetcher.mock.calls.some(([path]) => path.includes("search-preview"))
     ).toBe(false);
+});
+
+test("returns focus to the header menu after cancelling a rename", async () => {
+    installFetch(() => undefined);
+    render(<Chat initialChatId={id} />);
+    const trigger = await screen.findByRole("button", {
+        name: "Manage conversation",
+    });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const title = await screen.findByLabelText("Conversation title");
+    expect(document.activeElement).toBe(title);
+    fireEvent.keyDown(title, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+test("offers configuration setup and preserves the native draft limit", async () => {
+    installFetch((path) =>
+        path === "/api/llm/configurations"
+            ? Response.json([])
+            : path === "/api/llm/active"
+              ? Response.json({ configuration: null, switching_blocked: false })
+              : undefined
+    );
+    render(<Chat initialChatId={null} />);
+    await screen.findByText("Connect your first model");
+    expect(
+        screen
+            .getByRole("link", { name: "Manage configurations" })
+            .getAttribute("href")
+    ).toBe("/dashboard/settings/llm-configurations");
+    expect(
+        screen.getByLabelText<HTMLTextAreaElement>("Message Xenon").maxLength
+    ).toBe(16000);
 });

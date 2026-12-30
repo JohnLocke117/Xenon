@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { SidebarAccount } from "./sidebar-account";
 
 export const workspaceClassName =
-    "flex h-dvh min-w-0 bg-background text-foreground";
+    "isolate flex h-dvh min-w-0 bg-background text-foreground";
 export const workspacePanelClassName =
     "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background";
 export const workspaceActionClassName =
@@ -51,16 +51,19 @@ export function WorkspaceNavigationButton({
     onOpen: () => void;
 }) {
     return (
-        <IconButton
-            ref={ref}
-            appearance="quiet"
-            icon={<PanelLeft />}
-            aria-label="Open navigation"
-            aria-expanded={open}
-            aria-controls="workspace-drawer"
-            className="absolute start-2 top-1 z-10"
-            onClick={onOpen}
-        />
+        <div className="absolute start-1.5 top-3 z-10">
+            <IconButton
+                ref={ref}
+                appearance="quiet"
+                icon={<PanelLeft />}
+                id="workspace-trigger"
+                aria-label="Open navigation"
+                aria-expanded={open}
+                aria-controls="workspace-drawer"
+
+                onClick={onOpen}
+            />
+        </div>
     );
 }
 
@@ -96,11 +99,10 @@ export function WorkspaceSidebar({
             aria-label={settings ? "Settings" : "Workspace"}
             className="flex h-full min-h-0 flex-col"
         >
-            <div className="flex shrink-0 items-center justify-between px-2.5 py-3">
-                {desktop ? (
+            {desktop && (
+                <div className="flex shrink-0 items-center justify-between px-2.5 py-3">
                     <button
                         type="button"
-
                         className={cn("group", actionStyle)}
                         aria-label={
                             expanded ? "Collapse sidebar" : "Expand sidebar"
@@ -146,8 +148,8 @@ export function WorkspaceSidebar({
                             )}
                         />
                     </button>
-                ) : null}
-            </div>
+                </div>
+            )}
             {children}
             <SidebarAccount
                 expanded={expanded}
@@ -169,7 +171,12 @@ export function WorkspaceSidebar({
         <Drawer.Root
             open={drawerOpen}
             onOpenChange={(v) => {
-                if (!v) onClose();
+                if (!v) {
+                    onClose();
+                    requestAnimationFrame(() =>
+                        document.getElementById("workspace-trigger")?.focus()
+                    );
+                }
             }}
         >
             <Drawer.Content

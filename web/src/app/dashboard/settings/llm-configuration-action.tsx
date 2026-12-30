@@ -38,7 +38,6 @@ export function ConfigurationDeleteButton({
             icon={<Trash2 />}
             type="button"
             appearance="quiet"
-
             aria-label={label}
             aria-haspopup="dialog"
             title={
@@ -117,7 +116,6 @@ export function ConfigurationActionDialog({
                                 initialFocus.current = element;
                             }}
                             name="api_key"
-
                             autoComplete="off"
                             maxLength={512}
                             required

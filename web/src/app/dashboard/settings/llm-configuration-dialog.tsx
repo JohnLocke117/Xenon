@@ -252,7 +252,6 @@ export function ConfigurationDialog({
                                     <PasswordInput
                                         label="API key"
                                         name="api_key"
-
                                         autoComplete="off"
                                         required
                                         maxLength={512}
@@ -339,7 +338,6 @@ export function ConfigurationDialog({
                                         <NumberInput
                                             label="Temperature"
                                             name="temperature"
-
                                             min="0"
                                             max="2"
                                             step="any"
@@ -354,7 +352,6 @@ export function ConfigurationDialog({
                                     <NumberInput
                                         label="Maximum output tokens"
                                         name="max_output_tokens"
-
                                         min="1"
                                         max={
                                             selected?.max_output_tokens ??
