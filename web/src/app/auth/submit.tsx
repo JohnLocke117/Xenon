@@ -1,20 +1,19 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
 import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui/button";
+import { Button } from "@johnlocke117/compass-ui";
 
 export function AuthSubmit() {
     const { pending } = useFormStatus();
     return (
         <Button
             type="submit"
-            className="h-12 w-full px-5"
+
+            loading={pending}
             disabled={pending}
             aria-busy={pending}
         >
             {pending ? "Opening Keycloak…" : "Continue with Keycloak"}
-            <ArrowRight size={17} aria-hidden="true" className="ml-auto" />
         </Button>
     );
 }

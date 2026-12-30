@@ -1,9 +1,8 @@
+/* Standalone Keycloak theme, served as css/xenon-tokens.css without the Next.js bundle. */
 :root {
     color-scheme: light;
     --xenon-font: "Avenir Next", system-ui, sans-serif;
     --xenon-control-radius: 0.5rem;
-    --xenon-surface-radius: 0.75rem;
-    --xenon-panel-radius: 1rem;
     --background: #f3f2ef;
     --foreground: #252521;
     --card: #fdfdfb;
@@ -11,13 +10,10 @@
     --primary-foreground: #ffffff;
     --muted: #eeede9;
     --muted-foreground: #64645d;
-    --accent: #e6e5df;
     --border: #deddd6;
     --input: #8d8c82;
     --ring: #596844;
     --destructive: #a3282d;
-    --success: #22633e;
-    --success-surface: #e1f2e6;
 }
 
 .xenon-auth-layout {
@@ -50,19 +46,26 @@
     }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .xenon-auth-enter {
-        animation: xenon-auth-enter 160ms ease-out both;
-    }
+/* Keycloak applies the control class to both the wrapper and the profile input. */
+#keycloak-bg .pf-v5-c-form-control > input.pf-v5-c-form-control {
+    border: 0;
 }
 
-@keyframes xenon-auth-enter {
-    from {
-        opacity: 0.55;
-        transform: translateY(0.25rem);
+@media (min-width: 48rem) and (max-height: 42rem) {
+    #keycloak-bg .xenon-auth-panel:has(#kc-register-form) {
+        padding-block: 0.75rem;
     }
-    to {
-        opacity: 1;
-        transform: translateY(0);
+
+    #kc-header:has(+ main #kc-register-form) {
+        margin-block-end: 0.75rem;
+    }
+
+    #keycloak-bg #kc-register-form {
+        --pf-v5-c-form--GridGap: 0.5rem;
+    }
+
+    #kc-register-form .pf-v5-c-login__main-footer-band {
+        margin-block-start: 0.5rem;
+        padding-block-start: 0.5rem;
     }
 }

@@ -1,8 +1,15 @@
 "use client";
 
-import { MessageSquare, Search, X } from "lucide-react";
+import { MessageMarkdown } from "./message-markdown";
+import { ChevronLeft, ChevronRight, CircleAlert, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import {
+    Button,
+    Dialog,
+    SearchInput,
+    Tabs,
+    EmptyState,
+} from "@johnlocke117/compass-ui";
 import {
     chatFetch,
     readChatList,
@@ -58,8 +65,9 @@ export function ChatSearch({
     const request = useRef<AbortController | null>(null);
     const searchTimer = useRef<number | undefined>(undefined);
     const match = useRef<HTMLLIElement>(null);
+    const previewScroller = useRef<HTMLDivElement>(null);
     const previewHeader = useRef<HTMLHeadingElement>(null);
-    const dialog = useRef<HTMLDialogElement>(null);
+
     const searchInput = useRef<HTMLInputElement>(null);
     const resultsScroller = useRef<HTMLDivElement>(null);
     const resultScope = results
@@ -76,27 +84,21 @@ export function ChatSearch({
 
     useLayoutEffect(() => {
         if (resultsScroller.current) resultsScroller.current.scrollTop = 0;
-    }, [resultScope]);
+    }, [resultScope, listNotice]);
 
     useEffect(() => {
-        const overlay = dialog.current;
-        overlay?.showModal();
-        searchInput.current?.focus();
         return () => {
             window.clearTimeout(searchTimer.current);
             request.current?.abort();
             request.current = null;
-            overlay?.close();
         };
     }, []);
 
     function dismiss() {
-        dialog.current?.close();
         onClose();
     }
 
     function openConversation(id: string, continued?: boolean) {
-        dialog.current?.close();
         onOpen(id, continued);
     }
 
@@ -104,7 +106,17 @@ export function ChatSearch({
         if (!preview) return;
         const destination = match.current ?? previewHeader.current;
         destination?.focus({ preventScroll: true });
-        destination?.scrollIntoView?.({ block: "nearest" });
+        const scroller = previewScroller.current;
+        if (scroller && destination) {
+            const target = destination.getBoundingClientRect();
+            const viewport = scroller.getBoundingClientRect();
+            if (
+                target.top < viewport.top ||
+                target.top > viewport.bottom - 64
+            ) {
+                destination.scrollIntoView?.({ block: "start" });
+            }
+        }
     }, [preview]);
 
     async function perform(action: (signal: AbortSignal) => Promise<void>) {
@@ -252,351 +264,388 @@ export function ChatSearch({
         });
     }
 
-    return (
-        <dialog
-            ref={dialog}
-            aria-labelledby="chat-search-heading"
-            className="fixed m-auto h-[23.5rem] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-panel border bg-background text-foreground shadow-xl backdrop:bg-primary/35"
-            onCancel={(event) => {
-                event.preventDefault();
-                dismiss();
-            }}
-            onClick={(event) => {
-                if (event.target === event.currentTarget) dismiss();
+    const failedQuery = !!listNotice && !viewMatchesFilter;
+    const resultPanel = failedQuery ? (
+        <EmptyState
+            role="alert"
+            icon={<CircleAlert className="text-destructive" />}
+            layout="centered"
+            heading="Couldn’t load results"
+            action={
+                <Button
+                    appearance="secondary"
+                    onClick={() => search(term, archived)}
+                >
+                    Retry
+                </Button>
+            }
+        >
+            Your search is still here. Try loading the results again.
+        </EmptyState>
+    ) : (
+        <div
+            ref={resultsScroller}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+            aria-busy={loadingResults}
+            onScroll={(event) => {
+                const node = event.currentTarget;
+                if (
+                    !listNotice &&
+                    node.scrollHeight - node.scrollTop - node.clientHeight < 88
+                )
+                    loadMore();
             }}
         >
-            <div className="flex h-full min-w-0 flex-col gap-3 p-4">
-                <div className="flex shrink-0 items-center justify-between gap-2">
-                    <h2 id="chat-search-heading" className="font-semibold">
-                        Search conversations
-                    </h2>
-                    <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="size-9"
-                        aria-label="Close search"
-                        onClick={dismiss}
-                    >
-                        <X size={17} aria-hidden="true" />
-                    </Button>
-                </div>
-                <div
-                    hidden={!!preview}
-                    className="flex min-h-0 flex-1 flex-col gap-3 [&[hidden]]:hidden"
-                >
-                    <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-control border bg-card ps-3 pe-1 focus-within:outline-2 focus-within:outline-ring">
-                            <Search
-                                size={16}
-                                aria-hidden="true"
-                                className="shrink-0 text-muted-foreground"
-                            />
-                            <input
-                                ref={searchInput}
-                                type="search"
-                                aria-label="Search titles and messages"
-                                className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
-                                placeholder="Search titles and messages"
-                                value={query}
-                                maxLength={200}
-                                onChange={(event) =>
-                                    changeQuery(event.target.value)
-                                }
-                            />
-                            {query && (
-                                <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="size-9 text-black"
-                                    aria-label="Clear search"
-                                    onClick={() => {
-                                        changeQuery("");
-                                        searchInput.current?.focus();
-                                    }}
-                                >
-                                    <X size={16} aria-hidden="true" />
-                                </Button>
-                            )}
-                        </div>
-                        <label className="flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control border px-3 text-sm font-medium hover:bg-accent has-checked:bg-card">
-                            <input
-                                type="checkbox"
-                                className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                                checked={archived}
-                                onChange={(event) => {
-                                    window.clearTimeout(searchTimer.current);
-                                    setArchived(event.target.checked);
-                                    search(term, event.target.checked);
-                                }}
-                            />
-                            Archived Chats
-                        </label>
-                    </div>
-                    <div
-                        ref={resultsScroller}
-                        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
-                        aria-busy={loadingResults}
-                        onScroll={(event) => {
-                            const node = event.currentTarget;
-                            if (
-                                !listNotice &&
-                                node.scrollHeight -
-                                    node.scrollTop -
-                                    node.clientHeight <
-                                    88
-                            )
-                                loadMore();
-                        }}
-                    >
-                        <div
-                            key={resultScope}
-                            className="motion-safe:animate-in motion-safe:fade-in-70 motion-safe:duration-200"
+            <div
+                key={resultScope}
+                className="flex min-h-full flex-col gap-4 py-3"
+            >
+                {items.length > 0 ? (
+                    <>
+                        <p className="text-sm font-medium text-muted-foreground">
+                            {results?.term
+                                ? "Matching conversations"
+                                : results?.archived
+                                  ? "Archived conversations"
+                                  : "Recent conversations"}
+                        </p>
+                        <ul
+                            className="divide-y border-b motion-safe:transition-opacity data-[loading=true]:opacity-70"
+                            data-loading={loadingResults}
+                            aria-label={
+                                results?.term
+                                    ? "Search results"
+                                    : results?.archived
+                                      ? "Archived conversations"
+                                      : "Recent conversations"
+                            }
                         >
-                            {items.length > 0 ? (
-                                <ul
-                                    className="space-y-1 motion-safe:transition-opacity data-[loading=true]:opacity-70"
-                                    data-loading={loadingResults}
-                                    aria-label={
-                                        results?.term
-                                            ? "Search results"
-                                            : results?.archived
-                                              ? "Archived conversations"
-                                              : "Recent conversations"
-                                    }
-                                >
-                                    {items.map((hit) => (
-                                        <li key={hit.message_id ?? hit.chat_id}>
-                                            <Button
-                                                type="button"
-                                                variant="selection"
-                                                disabled={busy}
-                                                onClick={() => open(hit)}
-                                                className="h-11 w-full justify-start gap-3 bg-card px-3 text-left focus-visible:outline-offset-[-2px] disabled:opacity-100"
-                                            >
-                                                <MessageSquare
-                                                    size={16}
-                                                    aria-hidden="true"
-                                                    className="shrink-0 text-muted-foreground"
-                                                />
-                                                <span className="min-w-0 flex-1">
-                                                    <span className="block truncate">
-                                                        {hit.title}
-                                                    </span>
-                                                    {hit.snippet &&
-                                                        hit.snippet !==
-                                                            hit.title && (
-                                                            <span className="block truncate text-xs font-normal text-muted-foreground">
-                                                                {hit.snippet}
-                                                            </span>
-                                                        )}
-                                                </span>
-                                                {(hit.message_id ||
-                                                    hit.archived) && (
-                                                    <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                                                        {hit.archived
-                                                            ? "Archived"
-                                                            : "Message"}
-                                                    </span>
-                                                )}
-                                            </Button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                !loadingResults &&
-                                !listNotice && (
-                                    <p className="px-3 py-2 text-sm text-muted-foreground">
-                                        {results?.term
-                                            ? "No conversations matched."
-                                            : results?.archived
-                                              ? "No archived conversations yet."
-                                              : "No saved conversations yet."}
-                                    </p>
-                                )
-                            )}
-                            {loadingResults && (
-                                <p
-                                    role="status"
-                                    className={
-                                        items.length
-                                            ? "sr-only"
-                                            : "px-3 py-2 text-sm text-muted-foreground"
-                                    }
-                                >
-                                    Loading conversations…
-                                </p>
-                            )}
-                            {listNotice && (
-                                <p
-                                    role="alert"
-                                    className="px-3 py-2 text-sm text-destructive"
-                                >
-                                    {listNotice}
-                                </p>
-                            )}
-                            {nextCursor && viewMatchesFilter && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="mt-1"
-                                    disabled={loadingResults}
-                                    onClick={loadMore}
-                                >
-                                    {listNotice
-                                        ? "Retry loading more"
-                                        : results?.term
-                                          ? "More results"
-                                          : "More conversations"}
-                                </Button>
-                            )}
-                            {listNotice && !viewMatchesFilter && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => search(term, archived)}
-                                >
-                                    Retry loading conversations
-                                </Button>
-                            )}
-                            {listNotice &&
-                                !nextCursor &&
-                                viewMatchesFilter &&
-                                !results && (
+                            {items.map((hit) => (
+                                <li key={hit.message_id ?? hit.chat_id}>
                                     <Button
                                         type="button"
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={recent.onRetry}
+                                        appearance="quiet"
+                                        disabled={busy}
+                                        onClick={() => open(hit)}
+                                        className="search-result"
                                     >
-                                        Retry loading conversations
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate">
+                                                {hit.title}
+                                            </span>
+                                            {hit.snippet &&
+                                                hit.snippet !== hit.title && (
+                                                    <span className="mt-2 block truncate text-xs font-normal text-muted-foreground">
+                                                        {hit.snippet}
+                                                    </span>
+                                                )}
+                                        </span>
+                                        {hit.archived && (
+                                            <span className="sr-only">
+                                                Archived
+                                            </span>
+                                        )}
+                                        <ChevronRight
+                                            size={16}
+                                            aria-hidden
+                                            className="shrink-0 text-muted-foreground"
+                                        />
                                     </Button>
-                                )}
-                        </div>
-                    </div>
-                </div>
-                {preview && (
-                    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                    request.current?.abort();
-                                    setBusy(false);
-                                    setNotice("");
-                                    setPreview(null);
-                                    requestAnimationFrame(() =>
-                                        searchInput.current?.focus()
-                                    );
-                                }}
-                            >
-                                Back to results
-                            </Button>
-                            <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={continuePreview}
-                            >
-                                Continue on this branch
-                            </Button>
-                        </div>
-                        <div className="border-b pb-3">
-                            <h3
-                                ref={previewHeader}
-                                tabIndex={-1}
-                                className="text-xl font-semibold wrap-anywhere"
-                            >
-                                {preview.chat.title}
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                                Read-only branch preview
-                                {preview.chat.archived_at ? " · Archived" : ""}
-                            </p>
-                        </div>
-                        {preview.history.next_cursor && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={busy}
-                                onClick={() =>
-                                    pagePreview(
-                                        preview.history.next_cursor ?? ""
-                                    )
-                                }
-                            >
-                                Older messages
-                            </Button>
-                        )}
-                        <ol className="space-y-3" aria-label="Preview messages">
-                            {preview.history.items.map((message) => {
-                                const matched =
-                                    message.id === preview.hit.message_id;
-                                return (
-                                    <li
-                                        key={message.id}
-                                        tabIndex={matched ? -1 : undefined}
-                                        ref={matched ? match : undefined}
-                                        className={
-                                            matched
-                                                ? "rounded-surface border border-primary bg-card p-3"
-                                                : "rounded-surface border bg-card p-3"
-                                        }
+                                </li>
+                            ))}
+                        </ul>
+                    </>
+                ) : (
+                    !loadingResults &&
+                    !listNotice && (
+                        <EmptyState
+                            className="my-auto"
+                            icon={<Search />}
+                            layout="centered"
+                            action={
+                                results?.term ? (
+                                    <Button
+                                        appearance="secondary"
+                                        onClick={() => {
+                                            changeQuery("");
+                                            searchInput.current?.focus();
+                                        }}
                                     >
-                                        <p className="text-sm font-semibold">
-                                            {message.role === "user"
-                                                ? "You"
-                                                : "Assistant"}
-                                            {matched ? " · Search match" : ""}
-                                        </p>
-                                        {message.content.map((part, index) => (
-                                            <p
-                                                key={index}
-                                                className="whitespace-pre-wrap text-sm wrap-anywhere"
-                                            >
-                                                {part.text}
-                                            </p>
-                                        ))}
-                                    </li>
-                                );
-                            })}
-                        </ol>
-                        {preview.history.newer_cursor && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={busy}
-                                onClick={() =>
-                                    pagePreview(
-                                        preview.history.newer_cursor ?? ""
-                                    )
-                                }
-                            >
-                                Newer messages
-                            </Button>
-                        )}
-                        {busy && (
-                            <p
-                                role="status"
-                                className="text-sm text-muted-foreground"
-                            >
-                                Loading…
-                            </p>
-                        )}
-                        {notice && (
-                            <p
-                                role="alert"
-                                className="text-sm text-destructive"
-                            >
-                                {notice}
-                            </p>
-                        )}
-                    </div>
+                                        Clear query
+                                    </Button>
+                                ) : undefined
+                            }
+                            heading={
+                                results?.term
+                                    ? "No conversations found"
+                                    : results?.archived
+                                      ? "No archived conversations yet."
+                                      : "No saved conversations yet."
+                            }
+                        >
+                            {results?.term &&
+                                "Try a different search or check your archived conversations."}
+                        </EmptyState>
+                    )
+                )}
+                {loadingResults && (
+                    <p
+                        role="status"
+                        className={
+                            items.length
+                                ? "sr-only"
+                                : "px-3 py-2 text-sm text-muted-foreground"
+                        }
+                    >
+                        Loading conversations…
+                    </p>
+                )}
+                {listNotice && (
+                    <p
+                        role="alert"
+                        className="px-3 py-2 text-sm text-destructive"
+                    >
+                        {listNotice}
+                    </p>
+                )}
+                {nextCursor && viewMatchesFilter && (
+                    <Button
+                        type="button"
+                        appearance="secondary"
+                        className="mt-auto self-start"
+                        disabled={loadingResults}
+                        onClick={loadMore}
+                    >
+                        {listNotice
+                            ? "Retry loading more"
+                            : results?.term
+                              ? "More results"
+                              : "More conversations"}
+                    </Button>
+                )}
+                {listNotice && !nextCursor && viewMatchesFilter && !results && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        appearance="quiet"
+                        onClick={recent.onRetry}
+                    >
+                        Retry loading conversations
+                    </Button>
                 )}
             </div>
-        </dialog>
+        </div>
+    );
+    return (
+        <Dialog.Root
+            open
+            onOpenChange={(v) => {
+                if (!v) dismiss();
+            }}
+        >
+            <Dialog.Content
+                heading={
+                    preview ? "Conversation preview" : "Search conversations"
+                }
+                className={
+                    preview
+                        ? "x-dialog search-dialog preview-dialog"
+                        : "x-dialog search-dialog"
+                }
+                dismissLabel="Close search"
+                initialFocusRef={searchInput}
+            >
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+                    <div
+                        hidden={!!preview}
+                        className="flex min-h-0 flex-1 flex-col gap-3 [&[hidden]]:hidden"
+                    >
+                        <div className="flex shrink-0 flex-col gap-3">
+                            <div className="min-w-0 flex-1">
+                                <SearchInput
+                                    label="Search"
+                                    ref={searchInput}
+                                    clearLabel="Clear search"
+                                    placeholder={
+                                        archived
+                                            ? "Search archived chats"
+                                            : "Search chat titles and messages"
+                                    }
+                                    value={query}
+                                    maxLength={200}
+                                    onChange={(event) =>
+                                        changeQuery(event.target.value)
+                                    }
+                                />
+                            </div>
+                        </div>
+                        <Tabs
+                            className="search-tabs flex min-h-0 flex-1 flex-col"
+                            label="Conversation scope"
+                            value={archived ? "archive" : "recent"}
+                            onValueChange={(value) => {
+                                window.clearTimeout(searchTimer.current);
+                                setArchived(value === "archive");
+                                search(term, value === "archive");
+                            }}
+                            items={[
+                                {
+                                    value: "recent",
+                                    label: "Active",
+                                    panel: resultPanel,
+                                },
+                                {
+                                    value: "archive",
+                                    label: "Archived",
+                                    panel: resultPanel,
+                                },
+                            ]}
+                        />
+                    </div>
+                    {preview && (
+                        <div
+                            ref={previewScroller}
+                            className="min-h-0 flex-1 scroll-pt-16 space-y-6 overflow-y-auto overscroll-contain pe-2"
+                        >
+                            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[var(--compass-color-bg-raised)] py-2">
+                                <Button
+                                    appearance="quiet"
+                                    leadingIcon={<ChevronLeft />}
+                                    onClick={() => {
+                                        request.current?.abort();
+                                        setBusy(false);
+                                        setNotice("");
+                                        setPreview(null);
+                                        requestAnimationFrame(() =>
+                                            searchInput.current?.focus()
+                                        );
+                                    }}
+                                >
+                                    Back to results
+                                </Button>
+                            </div>
+                            <div className="border-b pb-6">
+                                <div className="flex items-start justify-between gap-3">
+                                    <h3
+                                        ref={previewHeader}
+                                        tabIndex={-1}
+                                        className="mb-3 font-editorial text-[32px] leading-10 wrap-anywhere"
+                                    >
+                                        {preview.chat.title}
+                                    </h3>
+                                    <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs">
+                                        Read only
+                                    </span>
+                                </div>
+                                <p className="text-sm text-muted-foreground">
+                                    Your current branch stays selected until you
+                                    choose to continue here.
+                                    {preview.chat.archived_at
+                                        ? " · Archived"
+                                        : ""}
+                                </p>
+                            </div>
+                            {preview.history.next_cursor && (
+                                <Button
+                                    size="sm"
+                                    appearance="secondary"
+                                    disabled={busy}
+                                    onClick={() =>
+                                        pagePreview(
+                                            preview.history.next_cursor ?? ""
+                                        )
+                                    }
+                                >
+                                    Older messages
+                                </Button>
+                            )}
+                            <PreviewMessages preview={preview} match={match} />
+                            {preview.history.newer_cursor && (
+                                <Button
+                                    size="sm"
+                                    appearance="secondary"
+                                    disabled={busy}
+                                    onClick={() =>
+                                        pagePreview(
+                                            preview.history.newer_cursor ?? ""
+                                        )
+                                    }
+                                >
+                                    Newer messages
+                                </Button>
+                            )}
+                            {busy && (
+                                <p
+                                    role="status"
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    Loading…
+                                </p>
+                            )}
+                            {notice && (
+                                <p
+                                    role="alert"
+                                    className="text-sm text-destructive"
+                                >
+                                    {notice}
+                                </p>
+                            )}
+                        </div>
+                    )}
+                    {preview && (
+                        <footer className="flex shrink-0 justify-end border-t pt-5">
+                            <Button disabled={busy} onClick={continuePreview}>
+                                Continue on this branch
+                            </Button>
+                        </footer>
+                    )}
+                </div>
+            </Dialog.Content>
+        </Dialog.Root>
+    );
+}
+
+function PreviewMessages({
+    preview,
+    match,
+}: {
+    preview: Preview;
+    match: React.RefObject<HTMLLIElement | null>;
+}) {
+    return (
+        <ol className="space-y-8" aria-label="Preview messages">
+            {preview.history.items.map((message) => {
+                const matched = message.id === preview.hit.message_id;
+                return (
+                    <li
+                        key={message.id}
+                        tabIndex={matched ? -1 : undefined}
+                        ref={matched ? match : undefined}
+                        className={
+                            matched
+                                ? "rounded-control bg-[var(--compass-color-accent-surface)] p-3"
+                                : "py-3"
+                        }
+                    >
+                        <p className="mb-3 text-sm font-semibold text-muted-foreground">
+                            {message.role === "user" ? "You" : "Xenon"}
+                            {matched ? " · Search match" : ""}
+                        </p>
+                        {message.content.map((part, index) =>
+                            part.type === "markdown" ? (
+                                <MessageMarkdown key={index} text={part.text} />
+                            ) : (
+                                <p
+                                    key={index}
+                                    className="whitespace-pre-wrap text-sm wrap-anywhere"
+                                >
+                                    {part.text}
+                                </p>
+                            )
+                        )}
+                    </li>
+                );
+            })}
+        </ol>
     );
 }

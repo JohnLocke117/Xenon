@@ -1,10 +1,9 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Button, EmptyState, Card } from "@johnlocke117/compass-ui";
+import { Box } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+
 import {
     llm,
     providerName,
@@ -22,9 +21,6 @@ import { ConfigurationDialog } from "./llm-configuration-dialog";
 
 const unavailable: Catalog = { models: [], freshness: "unavailable" };
 const providerPath = "models/openrouter";
-const cardMotion =
-    "motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:scale-[1.02]";
-
 export function LLMConfigurations() {
     const [configs, setConfigs] = useState<LLMConfiguration[] | null>(null);
     const [active, setActive] = useState<ActiveConfiguration | null>(null);
@@ -162,7 +158,44 @@ export function LLMConfigurations() {
     }
 
     return (
-        <div id="llm-configurations" className="space-y-4">
+        <div id="llm-configurations" className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <h1 className="font-editorial text-4xl sm:text-[40px]">
+                    Model configurations
+                </h1>
+                <p className="order-1 mt-3 w-full text-muted-foreground">
+                    The active model applies to future messages across your
+                    account.
+                </p>
+                {configs?.length === 0 && (
+                    <EmptyState
+                        className="order-2 mt-36 mb-5 w-full"
+                        layout="onboarding"
+                        icon={<Box />}
+                        heading="Connect your first model"
+                    >
+                        Choose a model, then save and activate your
+                        configuration.
+                    </EmptyState>
+                )}
+                <Button
+                    ref={addCard}
+
+                    aria-haspopup="dialog"
+                    className={
+                        configs?.length === 0 ? "order-3 mx-auto" : undefined
+                    }
+                    disabled={busy || !providers.length}
+                    onClick={(event) =>
+                        setEditor({
+                            configuration: null,
+                            opener: event.currentTarget,
+                        })
+                    }
+                >
+                    Add configuration
+                </Button>
+            </div>
             {error && (
                 <p role="alert" className="text-sm text-destructive">
                     {error}
@@ -183,91 +216,52 @@ export function LLMConfigurations() {
                     Loading configurations…
                 </p>
             )}
-            {configs?.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                    No saved configurations.
-                </p>
-            )}
-            <ul
-                role="list"
-                className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4"
-            >
-                <li className="min-w-0">
-                    <Button
-                        ref={addCard}
-                        type="button"
-                        variant="outline"
-                        aria-haspopup="dialog"
-                        className={cn(
-                            "h-full min-h-52 w-full flex-col gap-3 rounded-surface border-dashed border-input/70 px-4 py-5 text-center hover:border-ring",
-                            cardMotion
-                        )}
-                        disabled={busy || !providers.length}
-                        onClick={(event) =>
-                            setEditor({
-                                configuration: null,
-                                opener: event.currentTarget,
-                            })
-                        }
-                    >
-                        <Plus aria-hidden="true" className="size-6" />
-                        Add New Configuration
-                    </Button>
-                </li>
+            <ul className="grid gap-6 pt-9">
                 {configs?.map((item) => {
                     const selected = active?.configuration?.id === item.id;
                     return (
                         <li key={item.id} className="min-w-0">
+                            <h2 className="sr-only">{item.name}</h2>
                             <Card
-                                className={cn(
-                                    "relative flex h-full min-h-52 flex-col gap-4 p-4 sm:p-5",
-                                    cardMotion
-                                )}
+                                heading={item.name}
+                                status={
+                                    selected
+                                        ? { tone: "success", label: "Active" }
+                                        : undefined
+                                }
+                                className="model-card"
                             >
-                                <button
-                                    type="button"
-                                    aria-label={`Edit ${item.name}`}
-                                    aria-haspopup="dialog"
-                                    className="absolute inset-0 z-10 cursor-pointer rounded-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
-                                    disabled={busy}
-                                    onClick={(event) =>
-                                        setEditor({
-                                            configuration: item,
-                                            opener: event.currentTarget,
-                                        })
-                                    }
-                                />
-                                <div className="space-y-2">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <h2 className="min-w-0 pt-1 font-semibold wrap-anywhere">
-                                            {item.name}
-                                        </h2>
-                                        <div className="-mt-2 -mr-2 flex shrink-0 items-center gap-1">
-                                            {selected && (
-                                                <span className="rounded-full bg-success-surface px-2 py-0.5 text-xs font-medium text-success">
-                                                    Active
-                                                </span>
-                                            )}
-                                            <ConfigurationDeleteButton
-                                                name={item.name}
-                                                active={selected}
-                                                disabled={busy}
-                                                className="relative z-20"
-                                                onClick={(event) =>
-                                                    setAction({
-                                                        kind: "delete",
-                                                        configuration: item,
-                                                        opener: event.currentTarget,
-                                                    })
-                                                }
-                                            />
-                                        </div>
+                                <div className="w-full space-y-1">
+                                    <Box
+                                        aria-hidden
+                                        size={20}
+                                        className="absolute start-7 top-6"
+                                    />
+                                    <div className="absolute top-4 end-4">
+                                        <ConfigurationDeleteButton
+                                            name={item.name}
+                                            active={selected}
+                                            disabled={busy}
+                                            onClick={(event) =>
+                                                setAction({
+                                                    kind: "delete",
+                                                    configuration: item,
+                                                    opener: event.currentTarget,
+                                                })
+                                            }
+                                        />
                                     </div>
-                                    <p className="text-sm text-muted-foreground">
-                                        <span className="block font-medium">
-                                            {providerName[item.provider]}
+                                    <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+                                        <span className="font-medium">
+                                            {providerName[item.provider]}{" "}
+                                            <span
+                                                aria-hidden
+                                                className="ms-3 me-1"
+                                            >
+                                                /
+                                            </span>
                                         </span>
-                                        <span className="block wrap-anywhere">
+                                        <span className="block font-mono wrap-anywhere">
                                             {item.model}
                                         </span>
                                     </p>
@@ -294,12 +288,41 @@ export function LLMConfigurations() {
                                         )}
                                     </div>
                                 </div>
-                                <div className="mt-auto border-t pt-3">
+                                <div className="flex w-full flex-wrap gap-2">
                                     <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        className="relative z-20 w-full disabled:pointer-events-auto"
+                                        appearance="secondary"
+                                        aria-label={`Edit ${item.name}`}
+                                        aria-haspopup="dialog"
+                                        disabled={busy}
+                                        onClick={(event) =>
+                                            setEditor({
+                                                configuration: item,
+                                                opener: event.currentTarget,
+                                            })
+                                        }
+                                    >
+                                        Edit
+                                    </Button>
+                                    {item.has_credential && (
+                                        <Button
+                                            appearance="quiet"
+                                            aria-label={`Replace API key for ${item.name}`}
+                                            aria-haspopup="dialog"
+                                            disabled={busy}
+                                            onClick={(event) =>
+                                                setAction({
+                                                    kind: "replace",
+                                                    configuration: item,
+                                                    opener: event.currentTarget,
+                                                })
+                                            }
+                                        >
+                                            Replace API key
+                                        </Button>
+                                    )}
+                                    <Button
+                                        appearance="secondary"
+                                        className="ms-auto"
                                         disabled={
                                             busy || blocked || active === null
                                         }

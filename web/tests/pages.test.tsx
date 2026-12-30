@@ -43,7 +43,7 @@ test("dashboard presents a chat composer and navigation to settings", async () =
     expect(page).toContain("Message Xenon");
     expect(page).toContain('aria-label="User profile: Alice"');
     expect(page).toContain('aria-label="Send message"');
-    expect(page).toContain('href="/dashboard/settings"');
+    expect(page).toContain('aria-haspopup="menu"');
     expect(page).toContain('disabled=""');
     const layout = renderToStaticMarkup(
         <DashboardLayout>
@@ -66,19 +66,18 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     const general = await Settings();
     const content = renderToStaticMarkup(general);
     expect(content).toContain("alice@example.invalid");
-    expect(content).toContain("Permanently delete my account");
+    expect(content).toContain("Delete my account");
     expect(content).not.toContain("Create token");
-    expect(content).not.toContain("Add New Configuration");
+    expect(content).not.toContain("Add configuration");
 
     const shell = renderToStaticMarkup(
         await SettingsLayout({ children: general })
     );
     expect(shell).toContain('aria-label="Settings"');
-    expect(shell).toContain('aria-labelledby="settings-general"');
-    expect(shell).toContain('aria-labelledby="settings-ai"');
-    expect(shell).toContain('aria-labelledby="settings-developer"');
+    expect(shell).toContain('aria-label="Model configurations"');
+    expect(shell).toContain('aria-label="Personal access tokens"');
     expect(shell).toContain('aria-label="Account"');
-    expect(shell).toContain('aria-label="Exit Settings"');
+    expect(shell).toContain('aria-label="Back to chat"');
     expect(shell).toContain('aria-label="User profile: Alice"');
     expect(shell).toContain('href="/dashboard"');
     expect(shell).toContain('href="/dashboard/settings/llm-configurations"');
@@ -86,8 +85,8 @@ test("settings groups account, models, and tokens behind shared navigation", asy
     expect(shell).toContain('aria-current="page"');
 
     const models = renderToStaticMarkup(await LLMConfigurationsPage());
-    expect(models).toContain("LLM Configurations");
-    expect(models).toContain("Add New Configuration");
+    expect(models).toContain("Model configurations");
+    expect(models).toContain("Add configuration");
     expect(vi.mocked(loadPATPage)).not.toHaveBeenCalled();
 });
 
@@ -115,7 +114,7 @@ test("the token page handles expired sessions and token service failures", async
         "Could not load personal access tokens"
     );
     const page = renderToStaticMarkup(await PersonalAccessTokensPage());
-    expect(page).toContain("Personal Access Tokens");
+    expect(page).toContain("Personal access tokens");
     expect(page).toContain("Create token");
     expect(() => PATPage()).toThrow("/dashboard/settings/pats");
 });

@@ -1,15 +1,15 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Button, IconButton, PasswordInput } from "@johnlocke117/compass-ui";
+import { Box, Trash2 } from "lucide-react";
 import {
     useRef,
     useState,
     type FormEvent,
     type MouseEventHandler,
 } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
+
+import { Modal } from "./configuration-modal";
 import { llm, type LLMConfiguration } from "@/lib/llm-client";
 import { cn } from "@/lib/utils";
 
@@ -34,10 +34,10 @@ export function ConfigurationDeleteButton({
 }) {
     const label = `Delete ${name}`;
     return (
-        <Button
+        <IconButton
+            icon={<Trash2 />}
             type="button"
-            variant="ghost"
-            size="icon"
+            appearance="quiet"
             aria-label={label}
             aria-haspopup="dialog"
             title={
@@ -51,9 +51,7 @@ export function ConfigurationDeleteButton({
                 className
             )}
             onClick={onClick}
-        >
-            <Trash2 aria-hidden="true" className="size-4" />
-        </Button>
+        />
     );
 }
 
@@ -100,32 +98,46 @@ export function ConfigurationActionDialog({
             opener={opener}
             initialFocus={initialFocus}
             busy={busy}
-            className="max-w-sm"
             onDismiss={onDismiss}
         >
-            <form onSubmit={submit} className="overflow-y-auto">
-                <div className="space-y-3 px-4 py-4 text-sm sm:px-6">
+            <form
+                onSubmit={submit}
+                className="flex flex-1 flex-col justify-between gap-5"
+            >
+                <div className="space-y-8">
                     {deleting ? (
-                        <p className="wrap-anywhere">
-                            {active
-                                ? "Deactivate this configuration before deleting it."
-                                : `Permanently delete “${configuration.name}”?`}
-                        </p>
+                        <>
+                            <p className="wrap-anywhere">
+                                {active
+                                    ? "Deactivate this configuration before deleting it."
+                                    : `Permanently delete “${configuration.name}”?`}
+                            </p>
+                            <p className="font-mono text-sm wrap-anywhere text-muted-foreground">
+                                <strong className="mb-2 flex gap-3 font-sans text-foreground">
+                                    <Box aria-hidden size={18} />
+                                    {configuration.name}
+                                </strong>
+                                {configuration.model}
+                            </p>
+                        </>
                     ) : (
-                        <label className="grid gap-1">
-                            New API key
-                            <Input
+                        <>
+                            <p className="wrap-anywhere">
+                                Replace the API key saved for “
+                                {configuration.name}”.
+                            </p>
+                            <PasswordInput
+                                label="New API key"
                                 ref={(element) => {
                                     initialFocus.current = element;
                                 }}
                                 name="api_key"
-                                type="password"
                                 autoComplete="off"
                                 maxLength={512}
                                 required
                                 disabled={busy}
                             />
-                        </label>
+                        </>
                     )}
                     {error && (
                         <p role="alert" className="text-destructive">
@@ -140,7 +152,7 @@ export function ConfigurationActionDialog({
                         </p>
                     )}
                 </div>
-                <footer className="flex flex-wrap justify-end gap-2 border-t px-4 py-4 sm:px-6">
+                <footer className="flex flex-wrap justify-end gap-2 border-t pt-5">
                     <Button
                         ref={
                             deleting
@@ -150,7 +162,7 @@ export function ConfigurationActionDialog({
                                 : undefined
                         }
                         type="button"
-                        variant="ghost"
+                        appearance="secondary"
                         disabled={busy}
                         onClick={onDismiss}
                     >
@@ -158,10 +170,10 @@ export function ConfigurationActionDialog({
                     </Button>
                     <Button
                         type="submit"
-                        variant={deleting ? "destructive" : "default"}
+                        intent={deleting ? "destructive" : "default"}
                         disabled={busy || (deleting && active)}
                     >
-                        {deleting ? "Delete configuration" : "Save key"}
+                        {deleting ? "Delete configuration" : "Replace key"}
                     </Button>
                 </footer>
             </form>

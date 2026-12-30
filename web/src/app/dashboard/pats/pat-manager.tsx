@@ -1,9 +1,16 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { X } from "lucide-react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+    Button,
+    TextField,
+    Select,
+    Dialog,
+    IconButton,
+    Status,
+} from "@johnlocke117/compass-ui";
 
 export type PATMetadata = {
     token_id: string;
@@ -23,6 +30,13 @@ export function PATManager({
     tokens: PATMetadata[];
     now: number;
 }) {
+    const tokenField = useRef<HTMLInputElement>(null);
+    const submitter = useRef<HTMLButtonElement>(null);
+    function dismissToken() {
+        setToken("");
+        setMessage("");
+        requestAnimationFrame(() => submitter.current?.focus());
+    }
     const router = useRouter();
     const [updating, startTransition] = useTransition();
     const [busy, setBusy] = useState(false);
@@ -92,72 +106,89 @@ export function PATManager({
         <>
             <form
                 onSubmit={create}
-                className="flex flex-col items-start gap-3 md:flex-row md:items-end"
+                className="grid grid-cols-1 items-end gap-x-9 gap-y-8 border-b pb-14 sm:grid-cols-2"
             >
-                <label className="w-full min-w-0 space-y-2 text-sm font-medium md:flex-1">
-                    <span>Token name</span>{" "}
-                    <Input name="name" required maxLength={255} />
-                </label>{" "}
-                <label className="w-full space-y-2 text-sm font-medium md:w-32 md:shrink-0">
-                    <span>Expiration</span>{" "}
-                    <select
-                        name="days"
-                        defaultValue="30"
-                        className="h-10 w-full rounded-control border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                        <option value="7">7 days</option>
-                        <option value="30">30 days</option>
-                        <option value="90">90 days</option>
-                    </select>
-                </label>{" "}
+                <div className="w-full min-w-0 flex-1">
+                    <TextField
+                        label="Token name"
+                        name="name"
+                        required
+                        maxLength={255}
+                    />
+                </div>
+                <Select
+                    name="days"
+                    label="Expiration"
+                    defaultValue="30"
+                    options={["7", "30", "90"].map((value) => ({
+                        value,
+                        label: value + " days",
+                    }))}
+                />
                 <Button
-                    className="shrink-0"
+                    ref={submitter}
+                    type="submit"
+                    className="justify-self-start"
                     disabled={busy || updating || !!token}
                 >
                     Create token
                 </Button>
             </form>
             {token && (
-                <section
-                    aria-label="New token"
-                    className="mt-5 space-y-3 rounded-surface border p-4 text-sm"
+                <Dialog.Root
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) dismissToken();
+                    }}
                 >
-                    <p>Copy your token now. You can view it only once.</p>
-                    <Input
-                        aria-label="New personal access token"
-                        readOnly
-                        value={token}
-                        onFocus={(event) => event.currentTarget.select()}
-                    />
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => void copy()}
+                    <Dialog.Content
+                        className="x-dialog token-reveal"
+                        confirmation
+                        heading="Copy your token"
+                        description="Keep it somewhere safe. You won’t see it again."
+                        initialFocusRef={tokenField}
                     >
-                        Copy token
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                            setToken("");
-                            setMessage("");
-                        }}
-                    >
-                        Done
-                    </Button>
-                </section>
+                        <div className="absolute top-7 end-7">
+                            <Dialog.Close>
+                                <IconButton
+                                    aria-label="Close token reveal"
+                                    appearance="quiet"
+                                    icon={<X />}
+                                />
+                            </Dialog.Close>
+                        </div>
+                        <TextField
+                            code
+                            ref={tokenField}
+                            label="New personal access token"
+                            readOnly
+                            value={token}
+                            onFocus={(event) => event.currentTarget.select()}
+                        />
+                        {message && <p role="status">{message}</p>}
+                        <div className="mt-auto flex flex-wrap justify-end gap-3 border-t pt-5">
+                            <Button
+                                appearance="secondary"
+                                onClick={() => void copy()}
+                            >
+                                Copy token
+                            </Button>
+                            <Button onClick={dismissToken}>Done</Button>
+                        </div>
+                    </Dialog.Content>
+                </Dialog.Root>
             )}
             {error && (
-                <p role="alert" className="mt-3 text-sm text-red-300">
+                <p role="alert" className="mt-3 text-sm text-destructive">
                     {error}
                 </p>
             )}
-            {message && (
+            {message && !token && (
                 <p role="status" className="mt-3 text-sm text-muted-foreground">
                     {message}
                 </p>
             )}
+            <h2 className="mt-10 font-editorial text-[28px]">Your tokens</h2>
             {tokens.length === 0 ? (
                 <p className="mt-5 text-sm text-muted-foreground">
                     You haven’t created any tokens yet.
@@ -165,27 +196,19 @@ export function PATManager({
             ) : (
                 <ul
                     aria-label="Personal access tokens"
-                    className="mt-5 divide-y divide-border border-y"
+                    className="mt-5 divide-y divide-border border-b"
                 >
                     {tokens.map((entry) => (
                         <li
                             key={entry.token_id}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+                            className="grid grid-cols-[1fr_auto] items-center gap-3 py-6 text-sm sm:grid-cols-[1.2fr_1fr_auto]"
                         >
                             <div className="min-w-0 space-y-1">
                                 <p className="font-medium wrap-anywhere">
                                     {entry.name}
                                 </p>
                                 <p className="text-muted-foreground">
-                                    <span>
-                                        {entry.revoked_at
-                                            ? "Revoked"
-                                            : Date.parse(entry.expires_at) <=
-                                                now
-                                              ? "Expired"
-                                              : "Active"}
-                                    </span>
-                                    {" · Expires "}
+                                    {"Expires "}
                                     <time
                                         className="whitespace-nowrap"
                                         dateTime={entry.expires_at}
@@ -195,11 +218,30 @@ export function PATManager({
                                     {" UTC"}
                                 </p>
                             </div>
+                            <div>
+                                <Status
+                                    tone={
+                                        entry.revoked_at
+                                            ? "neutral"
+                                            : Date.parse(entry.expires_at) <=
+                                                now
+                                              ? "warning"
+                                              : "success"
+                                    }
+                                >
+                                    {entry.revoked_at
+                                        ? "Revoked"
+                                        : Date.parse(entry.expires_at) <= now
+                                          ? "Expired"
+                                          : "Active"}
+                                </Status>
+                            </div>
                             {!entry.revoked_at && (
                                 <Button
                                     type="button"
-                                    variant="outline"
-                                    size="sm"
+                                    appearance="secondary"
+                                    intent="destructive"
+                                    className="justify-self-start sm:justify-self-end"
                                     aria-label={`Revoke ${entry.name}`}
                                     disabled={busy || updating}
                                     onClick={() =>

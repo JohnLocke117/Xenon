@@ -14,12 +14,11 @@
         "test:coverage": "vitest run --coverage"
     },
     "dependencies": {
-        "@radix-ui/react-slot": "^1.5.4",
+        "@johnlocke117/compass-ui": "0.4.0",
         "@streamdown/code": "^2.0.1",
         "@streamdown/math": "^1.1.0",
         "@tailwindcss/postcss": "^4.3.5",
         "@types/pg": "^8.23.1",
-        "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "katex": "^0.19.1",
         "lucide-react": "^1.94.0",
@@ -32,7 +31,6 @@
         "streamdown": "^2.8.3",
         "tailwind-merge": "^3.7.3",
         "tailwindcss": "^4.3.5",
-        "tw-animate-css": "^1.5.0",
         "yaml": "^2.9.1"
     },
     "devDependencies": {

@@ -13,16 +13,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { LLMConfigurations } from "@/app/dashboard/settings/llm-configurations";
 import type { ActiveConfiguration, LLMConfiguration } from "@/lib/llm-client";
 
-// jsdom exposes the dialog element without implementing modal methods.
-Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
-        this.open = true;
-    },
-    close(this: HTMLDialogElement) {
-        this.open = false;
-    },
-});
-
 afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -78,17 +68,19 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
         expect(
             (
                 screen.getByRole("button", {
-                    name: "Add New Configuration",
+                    name: "Add configuration",
                 }) as HTMLButtonElement
             ).disabled
         ).toBe(false)
     );
-    const add = screen.getByRole("button", { name: "Add New Configuration" });
-    expect(screen.getByText("No saved configurations.")).toBeDefined();
+    const add = screen.getByRole("button", { name: "Add configuration" });
+    expect(screen.getByText("Connect your first model")).toBeDefined();
     fireEvent.click(add);
-    const dialog = screen.getByRole("dialog", { name: "Create configuration" });
-    expect(document.activeElement).toBe(within(dialog).getByLabelText("Name"));
-    fireEvent.change(screen.getByLabelText("Name"), {
+    const dialog = screen.getByRole("dialog", { name: "New configuration" });
+    expect(document.activeElement).toBe(
+        within(dialog).getByLabelText("Configuration name")
+    );
+    fireEvent.change(screen.getByLabelText("Configuration name"), {
         target: { value: "My model" },
     });
     fireEvent.change(screen.getByLabelText("API key"), {
@@ -102,15 +94,12 @@ test("saves a manual OpenRouter model and activates it separately", async () => 
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const activate = await screen.findByRole("button", { name: "Activate" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(add);
+    await waitFor(() => expect(document.activeElement).toBe(add));
     expect(active.configuration).toBeNull();
     fireEvent.click(activate);
     await screen.findByText("Active");
     expect(active.configuration?.model).toBe("vendor/manual");
-    const [firstCard] = screen.getAllByRole("listitem");
-    expect(
-        within(firstCard).getByRole("button", { name: "Add New Configuration" })
-    ).toBe(add);
+    expect(screen.getByRole("button", { name: "Add configuration" })).toBe(add);
     expect(
         screen.getByRole<HTMLButtonElement>("button", {
             name: "Delete My model",
@@ -183,16 +172,17 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     });
     vi.stubGlobal("fetch", fetcher);
     render(<LLMConfigurations />);
-    await screen.findByText("No saved configurations.");
-    const add = screen.getByRole("button", { name: "Add New Configuration" });
+    await screen.findByText("Connect your first model");
+    const add = screen.getByRole("button", { name: "Add configuration" });
     fireEvent.click(add);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(add);
+    await waitFor(() => expect(document.activeElement).toBe(add));
 
     fireEvent.click(add);
     const dialog = screen.getByRole("dialog");
-    const name = within(dialog).getByLabelText<HTMLInputElement>("Name");
+    const name =
+        within(dialog).getByLabelText<HTMLInputElement>("Configuration name");
     const create = within(dialog).getByRole<HTMLButtonElement>("button", {
         name: "Create",
     });
@@ -207,7 +197,7 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     expect(within(dialog).getByRole("status").textContent).toBe(
         "Saving configuration…"
     );
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(dialog.isConnected).toBe(true);
 
     await act(async () =>
@@ -216,9 +206,9 @@ test("cancels the editor and keeps a failed create open for retry", async () => 
     expect(within(dialog).getByRole("alert").textContent).toBe("Save failed.");
     expect(name.value).toBe("Retry me");
     expect(create.disabled).toBe(false);
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(add);
+    await waitFor(() => expect(document.activeElement).toBe(add));
 });
 
 test("edits with the saved version and closes when the post-save refresh fails", async () => {
@@ -272,7 +262,7 @@ test("edits with the saved version and closes when the post-save refresh fails",
     fireEvent.click(edit);
     const dialog = screen.getByRole("dialog", { name: "Edit configuration" });
     expect(within(dialog).queryByLabelText("API key")).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText("Name"), {
+    fireEvent.change(within(dialog).getByLabelText("Configuration name"), {
         target: { value: "Edited" },
     });
     fireEvent.click(
@@ -280,7 +270,7 @@ test("edits with the saved version and closes when the post-save refresh fails",
     );
     await screen.findByRole("heading", { name: "Edited" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(edit);
+    await waitFor(() => expect(document.activeElement).toBe(edit));
     expect(screen.getByRole("alert").textContent).toMatch(
         /saved.*could not refresh/
     );
@@ -324,7 +314,9 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     vi.stubGlobal("fetch", fetcher);
     render(<LLMConfigurations />);
     const trash = await screen.findByRole("button", { name: "Delete Work" });
-    expect(screen.queryByRole("button", { name: "Replace key" })).toBeNull();
+    expect(
+        screen.getByRole("button", { name: "Replace API key for Work" })
+    ).toBeTruthy();
     fireEvent.click(trash);
     const confirmation = () =>
         within(screen.getByRole("dialog", { name: "Delete configuration?" }));
@@ -332,19 +324,19 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
         screen.queryByRole("dialog", { name: "Edit configuration" })
     ).toBeNull();
     fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
-    expect(document.activeElement).toBe(trash);
+    await waitFor(() => expect(document.activeElement).toBe(trash));
     expect(deleted).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Work" }));
     const editor = within(
         screen.getByRole("dialog", { name: "Edit configuration" })
     );
-    const name = editor.getByLabelText<HTMLInputElement>("Name");
+    const name = editor.getByLabelText<HTMLInputElement>("Configuration name");
     fireEvent.change(name, { target: { value: "Unsaved name" } });
     const editorTrash = editor.getByRole("button", { name: "Delete Work" });
     fireEvent.click(editorTrash);
     fireEvent.click(confirmation().getByRole("button", { name: "Cancel" }));
-    expect(document.activeElement).toBe(editorTrash);
+    await waitFor(() => expect(document.activeElement).toBe(editorTrash));
     expect(name.value).toBe("Unsaved name");
 
     fireEvent.click(editor.getByRole("button", { name: "Replace key" }));
@@ -354,7 +346,7 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     fireEvent.change(replacement.getByLabelText("New API key"), {
         target: { value: "replacement-fixture" },
     });
-    fireEvent.click(replacement.getByRole("button", { name: "Save key" }));
+    fireEvent.click(replacement.getByRole("button", { name: "Replace key" }));
     await editor.findByText("API key replaced.");
     expect(name.value).toBe("Unsaved name");
 
@@ -362,12 +354,12 @@ test("deletes from either trash icon and keeps editor changes when confirmation 
     fireEvent.click(
         confirmation().getByRole("button", { name: "Delete configuration" })
     );
-    await screen.findByText("No saved configurations.");
+    await screen.findByText("Connect your first model");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(deleted).toBe(true);
     await waitFor(() =>
         expect(document.activeElement).toBe(
-            screen.getByRole("button", { name: "Add New Configuration" })
+            screen.getByRole("button", { name: "Add configuration" })
         )
     );
 });

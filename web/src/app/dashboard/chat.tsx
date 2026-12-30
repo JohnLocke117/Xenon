@@ -1,9 +1,10 @@
 "use client";
+import { Button, Skeleton } from "@johnlocke117/compass-ui";
 
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, CircleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+
 import {
     chatFetch,
     ChatHttpError,
@@ -23,6 +24,7 @@ import {
 } from "./workspace-sidebar";
 import { ChatSearch } from "./chat-search";
 import { ChatActionDialog, ChatRow, type ChatAction } from "./chat-management";
+import { useDiscardDraft } from "./drafts";
 import { Conversation } from "./conversation";
 
 async function fetchList(signal: AbortSignal, next?: string) {
@@ -40,6 +42,7 @@ export function Chat({
     profileName?: string;
 }) {
     const router = useRouter();
+    const discardDraft = useDiscardDraft();
     const desktop = useDesktopWorkspace();
     const [historyExpanded, setHistoryExpanded] = useState(true);
     const [drawerOpen, setDrawerOpen] = useState(false);
@@ -58,6 +61,7 @@ export function Chat({
         switching: boolean;
     } | null>(null);
     const [actionDialog, setActionDialog] = useState<{
+        opener: HTMLButtonElement;
         action: "rename" | "delete";
         chat: SavedChat;
     } | null>(null);
@@ -307,6 +311,7 @@ export function Chat({
                 acceptMetadata(readChat(await response.json()));
             } else {
                 await chatFetch("/" + chat.id, { method: "DELETE" });
+                discardDraft(chat.id);
                 if (selectionId.current === chat.id) select(null);
                 setChats((items) =>
                     items.filter((item) => item.id !== chat.id)
@@ -337,11 +342,15 @@ export function Chat({
         }
     }
 
-    function manageChat(chat: SavedChat, action: ChatAction) {
+    function manageChat(
+        chat: SavedChat,
+        action: ChatAction,
+        opener: HTMLButtonElement
+    ) {
         setManagementError("");
         if (action === "archive")
             void changeChat(chat, { archived: !chat.archived_at });
-        else setActionDialog({ action, chat });
+        else setActionDialog({ action, chat, opener });
     }
 
     const actionStyle = workspaceActionClassName;
@@ -357,8 +366,8 @@ export function Chat({
             profileName={profileName}
             destination="settings"
         >
-            <div className="grid shrink-0 gap-1 px-[9px] py-3">
-                <Button
+            <div className="grid shrink-0 gap-0.5 px-2.5 pt-1 pb-3">
+                <button
                     type="button"
                     className={actionStyle}
                     aria-label={creating ? "Creating chat…" : "New chat"}
@@ -372,12 +381,12 @@ export function Chat({
                     <span className={labelStyle}>
                         {creating ? "Creating chat…" : "New chat"}
                     </span>
-                </Button>
-                <Button
+                </button>
+                <button
                     ref={searchTrigger}
                     type="button"
                     className={cn(actionStyle, searching && "bg-card")}
-                    variant="ghost"
+
                     aria-label="Search conversations"
                     aria-haspopup="dialog"
                     title={expanded ? undefined : "Search conversations"}
@@ -389,8 +398,8 @@ export function Chat({
                     <span className="grid size-11 shrink-0 place-items-center">
                         <Search size={17} aria-hidden="true" />
                     </span>
-                    <span className={labelStyle}>Search conversations</span>
-                </Button>
+                    <span className={labelStyle}>Search</span>
+                </button>
             </div>
             <section
                 id="saved-conversations"
@@ -398,7 +407,7 @@ export function Chat({
                 aria-hidden={!expanded || undefined}
                 inert={!expanded}
                 className={cn(
-                    "flex min-h-0 flex-1 flex-col border-t pt-3 motion-safe:transition-opacity motion-safe:duration-150",
+                    "flex min-h-0 flex-1 flex-col pt-5 motion-safe:transition-opacity motion-safe:duration-150",
                     expanded
                         ? "opacity-100 motion-safe:delay-75"
                         : "pointer-events-none opacity-0"
@@ -406,13 +415,13 @@ export function Chat({
             >
                 <h2
                     id="saved-conversations-heading"
-                    className="mb-2 truncate px-6 text-xs font-semibold text-muted-foreground"
+                    className="mb-3.5 truncate px-[22px] text-sm font-semibold text-muted-foreground"
                 >
-                    Conversations
+                    Recents
                 </h2>
                 <div
                     ref={historyScroller}
-                    className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-3"
+                    className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2.5 pb-3"
                     onScroll={(event) => {
                         if (historyVisible)
                             historyScrollTop.current =
@@ -420,23 +429,26 @@ export function Chat({
                     }}
                 >
                     {notice ? (
-                        <div className="space-y-1">
+                        <div className="space-y-5 px-3 pt-3">
+                            <strong className="flex items-center gap-2 text-sm font-medium text-destructive">
+                                <CircleAlert size={16} aria-hidden /> History
+                                unavailable
+                            </strong>
                             <p
                                 role="alert"
-                                className="text-sm text-destructive"
+                                className="text-sm text-muted-foreground"
                             >
                                 {notice}
                             </p>
                             <Button
-                                variant="ghost"
-                                size="sm"
+                                appearance="secondary"
                                 onClick={() => {
                                     setNotice("");
                                     setLoaded(false);
                                     void refresh();
                                 }}
                             >
-                                Refresh conversations
+                                Try again
                             </Button>
                         </div>
                     ) : !loaded ? (
@@ -444,7 +456,16 @@ export function Chat({
                             role="status"
                             className="px-2 text-sm text-muted-foreground"
                         >
-                            Loading conversations…
+                            <span className="sr-only">
+                                Loading conversations…
+                            </span>
+                            {[76, 94, 54, 83, 72, 87].map((width) => (
+                                <Skeleton
+                                    key={width}
+                                    style={{ width: width + "%" }}
+                                    className="my-6 block"
+                                />
+                            ))}
                         </p>
                     ) : (
                         sidebarChats.length === 0 && (
@@ -454,7 +475,7 @@ export function Chat({
                         )
                     )}
                     {sidebarChats.length > 0 && (
-                        <ul className="space-y-1">
+                        <ul className="space-y-2">
                             {sidebarChats.map((item) => {
                                 const active = item.id === selected;
                                 const chat =
@@ -479,8 +500,8 @@ export function Chat({
                                             !!managing || !!busy?.pathBusy
                                         }
                                         onSelect={() => select(item.id)}
-                                        onAction={(action) =>
-                                            manageChat(chat, action)
+                                        onAction={(action, opener) =>
+                                            manageChat(chat, action, opener)
                                         }
                                     />
                                 );
@@ -500,7 +521,7 @@ export function Chat({
                             <Button
                                 type="button"
                                 className="mt-2"
-                                variant="ghost"
+                                appearance="quiet"
                                 size="sm"
                                 disabled={loadingMore}
                                 onClick={loadMore}
@@ -544,6 +565,7 @@ export function Chat({
                 )}
                 <div className="min-h-0 flex-1">
                     <Conversation
+                        onAction={manageChat}
                         key={conversationKey}
                         chatId={selected}
                         chat={currentChat}
@@ -563,6 +585,7 @@ export function Chat({
             </div>
             {actionDialog && (
                 <ChatActionDialog
+                    opener={actionDialog.opener}
                     key={actionDialog.action + actionDialog.chat.id}
                     action={actionDialog.action}
                     chat={actionDialog.chat}
@@ -600,10 +623,8 @@ export function Chat({
                     }}
                     onClose={() => {
                         setSearching(false);
-                        (desktop
-                            ? searchTrigger
-                            : drawerTrigger
-                        ).current?.focus();
+                        const trigger = desktop ? searchTrigger : drawerTrigger;
+                        requestAnimationFrame(() => trigger.current?.focus());
                     }}
                     reportError={reportError}
                 />

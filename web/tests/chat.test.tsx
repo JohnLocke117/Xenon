@@ -9,7 +9,8 @@ import {
     waitFor,
     within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { DraftProvider } from "@/app/dashboard/drafts";
 import { Chat } from "@/app/dashboard/chat";
 import {
     readChatEvents,
@@ -23,18 +24,20 @@ vi.mock("streamdown", () => ({
     Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-// jsdom exposes the dialog element without implementing modal methods.
-Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
-        this.open = true;
-    },
-    close(this: HTMLDialogElement) {
-        this.open = false;
-    },
+beforeEach(() => {
+    // Radix measures focused tooltip triggers. jsdom has no layout engine.
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+    );
 });
-
 afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
 });
 
@@ -113,9 +116,23 @@ function installFetch(
     const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
         const reply = await endpoint(path, options);
         if (reply) return reply;
+        if (path === "/api/llm/configurations")
+            return Response.json([
+                {
+                    id: "test",
+                    name: "Default",
+                    model: "mock",
+                    provider: "mock",
+                },
+            ]);
         if (path === "/api/llm/active")
             return Response.json({
-                configuration: null,
+                configuration: {
+                    id: "test",
+                    name: "Default",
+                    model: "mock",
+                    provider: "mock",
+                },
                 switching_blocked: false,
             });
         if (path.startsWith("/api/chats?"))
@@ -150,10 +167,11 @@ test("Enter creates a chat and sends the first draft without remounting the comp
         name: "Message Xenon",
     });
     expect(
-        screen.getByRole("heading", { name: "Let’s Get Started" })
+        screen.getByRole("heading", { name: "What’s on your mind?" })
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start a chat" })).toBeNull();
     expect(composer.disabled).toBe(false);
+    await screen.findByText("Default", { selector: "span" });
     const text = "First line\nSecond line";
     fireEvent.change(composer, { target: { value: text } });
     fireEvent.keyDown(composer, { key: "Enter", shiftKey: true });
@@ -181,7 +199,7 @@ test("Enter creates a chat and sends the first draft without remounting the comp
     ).toHaveLength(1);
     expect(window.location.search).toBe("?chat=" + id);
     expect(
-        screen.queryByRole("heading", { name: "Let’s Get Started" })
+        screen.queryByRole("heading", { name: "What’s on your mind?" })
     ).toBeNull();
 
     const completed = { ...run, status: "completed" as const };
@@ -211,11 +229,12 @@ test("keeps the first draft available when creating a chat fails", async () => {
             );
     }, []);
     render(<Chat initialChatId={null} />);
+    await screen.findByText("Default", { selector: "span" });
     compose("Keep my first draft");
 
     await screen.findByText("Could not create chat.");
     expect(
-        screen.getByRole("heading", { name: "Let’s Get Started" })
+        screen.getByRole("heading", { name: "What’s on your mind?" })
     ).toBeTruthy();
     expect(
         screen.getByRole<HTMLTextAreaElement>("textbox", {
@@ -289,7 +308,7 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     await screen.findByRole("heading", { name: saved.title });
     expect(
-        screen.getByRole("heading", { name: "Let’s Get Started" })
+        screen.getByRole("heading", { name: "What’s on your mind?" })
     ).toBeTruthy();
     expect(new URL(window.location.href).searchParams.get("chat")).toBe(id);
     compose("Where should we start?");
@@ -302,7 +321,7 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
     });
     await screen.findByText("Saved partial");
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Recents" })).toBeNull();
     const rail = within(screen.getByRole("navigation", { name: "Workspace" }));
     expect(rail.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(
@@ -377,24 +396,33 @@ test("switches the account model from the composer and keeps the draft through a
     const composer = screen.getByRole<HTMLTextAreaElement>("textbox", {
         name: "Message Xenon",
     });
-    const picker = screen.getByRole("button", { name: "Choose model" });
-    fireEvent.change(composer, { target: { value: "Keep this draft" } });
-    fireEvent.click(picker);
-    const option = await screen.findByRole<HTMLButtonElement>("button", {
-        name: /Second/,
+    Object.assign(HTMLElement.prototype, {
+        scrollIntoView: vi.fn(),
+        hasPointerCapture: () => false,
     });
-    await waitFor(() => expect(option.disabled).toBe(false));
-    fireEvent.click(option);
+    const picker = await screen.findByRole<HTMLButtonElement>("combobox", {
+        name: "Choose model",
+    });
+    await waitFor(() => expect(picker.textContent).toContain("First"));
+    fireEvent.change(composer, { target: { value: "Keep this draft" } });
+    async function selectSecond() {
+        fireEvent.keyDown(picker, { key: "ArrowDown" });
+        const option = await screen.findByRole("option", {
+            name: "Second",
+        });
+        fireEvent.keyDown(option, { key: "Enter" });
+    }
+    await selectSecond();
     await screen.findByRole("alert", { name: "" });
     expect(picker.textContent).toContain("First");
     expect(composer.value).toBe("Keep this draft");
-    await waitFor(() => expect(option.disabled).toBe(true));
+    await waitFor(() => expect(picker.disabled).toBe(true));
 
     conflict = false;
     blocked = false;
     fireEvent(window, new Event("focus"));
-    await waitFor(() => expect(option.disabled).toBe(false));
-    fireEvent.click(option);
+    await waitFor(() => expect(picker.disabled).toBe(false));
+    await selectSecond();
     await waitFor(() => expect(picker.textContent).toContain("Second"));
     expect(picker.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(picker);
@@ -436,19 +464,18 @@ test("replays an ambiguous submission using the same key and saved output", asyn
 });
 
 async function chooseChatAction(title: string, action: string) {
-    fireEvent.click(
-        await screen.findByRole("button", { name: `Actions for ${title}` })
+    fireEvent.keyDown(
+        await screen.findByRole("button", { name: `Actions for ${title}` }),
+        { key: "ArrowDown" }
     );
-    fireEvent.click(
-        within(
-            screen.getByRole("group", { name: "Conversation actions" })
-        ).getByRole("button", { name: action })
-    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: action }));
 }
 
 test("renames, archives, restores, and removes a chat with confirmation", async () => {
     let chat = saved;
     const fetcher = installFetch((path, options) => {
+        if (path.endsWith("/messages"))
+            return page([message(userId, "Original")]);
         if (path.startsWith("/api/chats?")) {
             return Response.json({
                 items: chat.archived_at ? [] : [chat],
@@ -509,16 +536,17 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     );
     expect(conversation.queryByRole("button", { name: "Archive" })).toBeNull();
     expect(screen.queryByText("Chat", { exact: true })).toBeNull();
+    fireEvent.click(conversation.getByRole("button", { name: "Edit message" }));
     await chooseChatAction("Project notes", "Archive");
     await waitFor(() =>
         expect(
-            (
-                screen.getByRole("textbox", {
-                    name: "Message Xenon",
-                }) as HTMLTextAreaElement
-            ).disabled
-        ).toBe(true)
+            conversation.queryByRole("button", { name: "Save and generate" })
+        ).toBeNull()
     );
+    await conversation.findByText("Archived");
+    expect(
+        conversation.queryByRole("textbox", { name: "Message Xenon" })
+    ).toBeNull();
     const sidebar = within(
         screen.getByRole("navigation", { name: "Workspace" })
     );
@@ -532,14 +560,14 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
     fireEvent.change(search.getByRole("searchbox"), {
         target: { value: "Project notes" },
     });
-    fireEvent.click(search.getByRole("checkbox", { name: "Archived Chats" }));
+    fireEvent.mouseDown(search.getByRole("tab", { name: "Archived" }));
     fireEvent.click(
         within(
             await search.findByRole("list", { name: "Search results" })
         ).getByRole("button")
     );
     expect(screen.queryByRole("dialog")).toBeNull();
-    await chooseChatAction("Project notes", "Restore");
+    fireEvent.click(conversation.getByRole("button", { name: "Restore" }));
     await waitFor(() =>
         expect(
             (
@@ -549,8 +577,14 @@ test("renames, archives, restores, and removes a chat with confirmation", async 
             ).disabled
         ).toBe(false)
     );
+    expect(
+        conversation.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).maxLength
+    ).toBe(16000);
+    expect(document.activeElement).toBe(screen.getByLabelText("Message Xenon"));
     await chooseChatAction("Project notes", "Delete");
-    fireEvent.click(screen.getByRole("button", { name: "Keep chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(
         screen.queryByRole("button", { name: "Delete permanently" })
     ).toBeNull();
@@ -695,7 +729,7 @@ test("loads more chats from the history scroller and retries failed pages", asyn
 
     render(<Chat initialChatId={null} profileName="Alice" />);
     const current = await screen.findByRole("button", { name: saved.title });
-    const history = screen.getByRole("region", { name: "Conversations" });
+    const history = screen.getByRole("region", { name: "Recents" });
     expect(root).toBeInstanceOf(HTMLDivElement);
     expect(history.contains(root as HTMLDivElement)).toBe(true);
     act(() => {
@@ -736,15 +770,16 @@ test("opens the profile logout menu and returns keyboard focus on Escape", async
     await screen.findByText("No saved conversations yet.");
     const profile = screen.getByRole("button", { name: "User profile: Alice" });
     expect(profile.textContent).toBe("Alice");
-    fireEvent.click(profile);
-    const logout = screen.getByRole<HTMLButtonElement>("button", {
-        name: "Log out",
-    });
-    expect(logout.form?.id).toBe("logout");
+    fireEvent.keyDown(profile, { key: "ArrowDown" });
+    const logout = await screen.findByRole("menuitem", { name: "Sign out" });
+    const settings = screen.getByRole("menuitem", { name: "Settings" });
+    await waitFor(() => expect(document.activeElement).toBe(settings));
+    fireEvent.keyDown(settings, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(logout));
     expect(document.activeElement).toBe(logout);
     fireEvent.keyDown(logout, { key: "Escape" });
-    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
-    expect(document.activeElement).toBe(profile);
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(profile));
 });
 
 test("reloads durable output when the stream ends before a terminal event", async () => {
@@ -881,6 +916,11 @@ test.each([
     ],
     [{ ...run, status: "failed" }, "", "The response failed."],
     [
+        { ...run, status: "failed" },
+        "Partial answer",
+        "The text above is still available to copy.",
+    ],
+    [
         { ...run, status: "completed" },
         "",
         "The model returned an empty response.",
@@ -897,6 +937,14 @@ test.each([
         });
         render(<Chat initialChatId={id} />);
         await screen.findByText(label);
+        if (generation.status === "failed") {
+            expect(
+                screen.queryAllByRole("button", { name: "Copy message" })
+            ).toHaveLength(text ? 1 : 0);
+            expect(
+                screen.getAllByRole("button", { name: "Regenerate" })
+            ).toHaveLength(1);
+        }
     }
 );
 
@@ -1077,6 +1125,11 @@ test.each(["regenerate", "edit"] as const)(
             fireEvent.click(
                 within(original).getByRole("button", { name: "Edit message" })
             );
+            expect(
+                screen.getByRole<HTMLTextAreaElement>("textbox", {
+                    name: "Message Xenon",
+                }).disabled
+            ).toBe(true);
             fireEvent.change(
                 screen.getByRole("textbox", { name: "Edit message" }),
                 { target: { value: question } }
@@ -1240,17 +1293,15 @@ test("shows recent chats immediately and retains them while Archive loads", asyn
         fetcher.mock.calls.filter(([path]) => path.startsWith("/api/chats?"))
     ).toHaveLength(1);
 
-    const archive = search.getByRole("checkbox", {
-        name: "Archived Chats",
+    const archive = search.getByRole("tab", {
+        name: "Archived",
     });
-    fireEvent.click(archive);
-    expect(search.getByRole("list", { name: "Recent conversations" })).toBe(
-        recent
-    );
+    fireEvent.mouseDown(archive);
     expect(
-        within(recent).getByRole("button", { name: saved.title })
+        within(
+            search.getByRole("list", { name: "Recent conversations" })
+        ).getByRole("button", { name: saved.title })
     ).toBeTruthy();
-
     await act(async () => {
         resolveArchive(Response.json({ items: [archived], next_cursor: null }));
     });
@@ -1263,7 +1314,7 @@ test("shows recent chats immediately and retains them while Archive loads", asyn
         overlay
     );
 
-    fireEvent.click(archive);
+    fireEvent.mouseDown(search.getByRole("tab", { name: "Active" }));
     expect(search.queryByRole("button", { name: /Older project/ })).toBeNull();
     expect(search.getByRole("button", { name: saved.title })).toBeTruthy();
 });
@@ -1335,8 +1386,8 @@ test("searches only archived chats when requested and opens a title hit", async 
     fireEvent.change(screen.getByRole("searchbox"), {
         target: { value: "Rome" },
     });
-    await screen.findByText("No conversations matched.");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Archived Chats" }));
+    await screen.findByText("No conversations found");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Archived" }));
     fireEvent.click(
         await screen.findByRole("button", { name: "More results" })
     );
@@ -1349,4 +1400,187 @@ test("searches only archived chats when requested and opens a title hit", async 
     expect(
         fetcher.mock.calls.some(([path]) => path.includes("search-preview"))
     ).toBe(false);
+});
+
+test("returns focus to the header menu after cancelling a rename", async () => {
+    installFetch(() => undefined);
+    render(<Chat initialChatId={id} />);
+    const trigger = await screen.findByRole("button", {
+        name: "Manage conversation",
+    });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const title = await screen.findByLabelText("Conversation title");
+    expect(document.activeElement).toBe(title);
+    fireEvent.keyDown(title, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+test("mounts a limited composer when a model becomes active after setup", async () => {
+    let active = false;
+    installFetch((path) =>
+        path === "/api/llm/configurations"
+            ? Response.json([])
+            : !active && path === "/api/llm/active"
+              ? Response.json({ configuration: null, switching_blocked: false })
+              : undefined
+    );
+    render(<Chat initialChatId={null} />);
+    await screen.findByText("Connect a model");
+    expect(
+        screen
+            .getByRole("link", { name: "Add configuration" })
+            .getAttribute("href")
+    ).toBe("/dashboard/settings/llm-configurations");
+    expect(screen.queryByLabelText("Message Xenon")).toBeNull();
+    active = true;
+    fireEvent(window, new Event("focus"));
+    expect(
+        (
+            await screen.findByRole<HTMLTextAreaElement>("textbox", {
+                name: "Message Xenon",
+            })
+        ).maxLength
+    ).toBe(16000);
+});
+test("blocks submission without an active model and preserves the draft limit", async () => {
+    installFetch((path) =>
+        path === "/api/llm/active"
+            ? Response.json({ configuration: null, switching_blocked: false })
+            : undefined
+    );
+    render(<Chat initialChatId={null} />);
+    await screen.findByText("Choose a model to send messages.");
+    const input = screen.getByLabelText("Message Xenon");
+    fireEvent.change(input, { target: { value: "unsent" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Send message" })
+            .disabled
+    ).toBe(true);
+    expect(fetch).not.toHaveBeenCalledWith("/api/chats", expect.anything());
+    expect(
+        screen.getByLabelText<HTMLTextAreaElement>("Message Xenon").maxLength
+    ).toBe(16000);
+});
+
+test("failed searches replace stale rows and retry the same query", async () => {
+    let tries = 0;
+    installFetch((path) => {
+        if (!path.includes("/search?")) return;
+        expect(new URL(path, "http://localhost").searchParams.get("q")).toBe(
+            "missing"
+        );
+        return ++tries === 1
+            ? Response.json({ detail: "Unavailable" }, { status: 503 })
+            : Response.json({ items: [], next_cursor: null });
+    });
+    render(<Chat initialChatId={null} />);
+    await screen.findByRole("button", { name: saved.title });
+    fireEvent.click(
+        screen.getByRole("button", { name: "Search conversations" })
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByRole("searchbox"), {
+        target: { value: "missing" },
+    });
+    await dialog.findByText("Couldn’t load results");
+    expect(dialog.queryByText(saved.title)).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
+    await dialog.findByText("No conversations found");
+    expect(tries).toBe(2);
+});
+
+test("returning from Settings replays the original key and leaf even if history advanced", async () => {
+    const requests: RequestInit[] = [];
+    const complete: ChatRun = { ...run, status: "completed" };
+    installFetch((path, init) => {
+        if (path.endsWith("/messages") && requests.length)
+            return page([
+                message(userId, "Hello"),
+                message(assistantId, "Saved", complete),
+            ]);
+        if (path.endsWith("/runs") && init) {
+            requests.push(init);
+            return requests.length === 1
+                ? new Response(null, { status: 503 })
+                : Response.json(complete);
+        }
+    });
+    const chat = (
+        <DraftProvider>
+            <Chat initialChatId={id} />
+        </DraftProvider>
+    );
+    const view = render(chat);
+    await screen.findByRole("heading", { name: saved.title });
+    compose("Hello");
+    await screen.findByRole("button", { name: "Retry send" });
+    view.rerender(<DraftProvider>Settings</DraftProvider>);
+    view.rerender(chat);
+    await screen.findByText("Saved");
+    expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry send" }));
+    await screen.findByRole("button", { name: "Send message" });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body).toBe(requests[0].body);
+    const keys = requests.map((r) =>
+        new Headers(r.headers).get("Idempotency-Key")
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+});
+test("cancelling an unconfirmed edit discards its retry but keeps the separate composer draft", async () => {
+    installFetch((path) => {
+        if (path.endsWith("/messages"))
+            return page([message(userId, "Original")]);
+        if (path.endsWith("/runs")) return new Response(null, { status: 503 });
+    });
+    render(<Chat initialChatId={id} />);
+    await screen.findByText("Original");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Xenon" }), {
+        target: { value: "Other" },
+    });
+    fireEvent.click(
+        await screen.findByRole("button", { name: "Edit message" })
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit message" }), {
+        target: { value: "Changed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and generate" }));
+    await screen.findByRole("button", { name: "Retry send" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Retry send" })).toBeNull();
+    expect(
+        screen.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).value
+    ).toBe("Other");
+    expect(
+        screen.getByRole<HTMLTextAreaElement>("textbox", {
+            name: "Message Xenon",
+        }).disabled
+    ).toBe(false);
+});
+
+test("returns keyboard focus to the edit action and to the draft after a failed send", async () => {
+    installFetch((path) => {
+        if (path.endsWith("/messages"))
+            return page([message(userId, "Original")]);
+        if (path.endsWith("/runs")) return new Response(null, { status: 503 });
+    });
+    render(<Chat initialChatId={id} />);
+    fireEvent.click(
+        await screen.findByRole("button", { name: "Edit message" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Edit message" })
+    );
+    compose("retry this");
+    expect(await screen.findByRole("button", { name: "Retry send" })).toBe(
+        document.activeElement
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit draft" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Message Xenon"));
 });

@@ -1,62 +1,58 @@
 "use client";
 
-import { Check, Copy, Pencil, RotateCcw, type LucideIcon } from "lucide-react";
+import {
+    ChevronLeft,
+    ChevronRight,
+    Check,
+    Copy,
+    Pencil,
+    RotateCcw,
+    type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton, Tooltip } from "@johnlocke117/compass-ui";
 import type { ChatMessage } from "@/lib/chat-client";
-import { cn } from "@/lib/utils";
 
 function ActionIcon({
+    id,
     icon: Icon,
     label,
     tooltip = label,
-    muted,
     disabled,
     onClick,
 }: {
+    id?: string;
     icon: LucideIcon;
     label: string;
     tooltip?: string;
-    muted: boolean;
     disabled?: boolean;
     onClick: () => void;
 }) {
     return (
-        <span className="group/action relative inline-flex">
-            <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className={cn(
-                    "size-7",
-                    muted &&
-                        "hover:bg-primary-foreground/15 focus-visible:outline-primary-foreground"
-                )}
+        <Tooltip label={tooltip}>
+            <IconButton
+                id={id}
+                appearance="quiet"
                 aria-label={label}
                 disabled={disabled}
                 onClick={onClick}
-            >
-                <Icon size={14} aria-hidden="true" />
-            </Button>
-            <span
-                aria-hidden="true"
-                className="pointer-events-none invisible absolute end-0 bottom-full z-10 mb-1 w-max rounded-control border bg-card px-2 py-1 text-xs font-medium text-foreground opacity-0 shadow-sm group-hover/action:visible group-hover/action:opacity-100 group-focus-within/action:visible group-focus-within/action:opacity-100 motion-safe:transition-opacity"
-            >
-                {tooltip}
-            </span>
-        </span>
+                icon={<Icon />}
+            />
+        </Tooltip>
     );
 }
 
 export function MessageActions({
     message,
     readOnly,
+    modelHint,
     busy,
     onEdit,
     onRegenerate,
 }: {
     message: ChatMessage;
     readOnly: boolean;
+    modelHint?: string;
     busy: boolean;
     onEdit: (text: string) => void;
     onRegenerate: () => void;
@@ -71,6 +67,8 @@ export function MessageActions({
         return () => window.clearTimeout(timer);
     }, [copyStatus]);
 
+    if (readOnly && !text) return null;
+
     async function copy() {
         try {
             await navigator.clipboard.writeText(text);
@@ -81,30 +79,30 @@ export function MessageActions({
     }
 
     return (
-        <span className="ms-auto inline-flex shrink-0 items-center gap-0.5 group-hover/message:opacity-100 group-focus-within/message:opacity-100 pointer-fine:opacity-0 motion-safe:transition-opacity">
+        <span className="inline-flex shrink-0 items-center gap-0.5">
             <ActionIcon
                 icon={copyStatus === "Copied" ? Check : Copy}
                 label="Copy message"
                 tooltip={copyStatus || "Copy"}
-                muted={authored}
                 disabled={!text}
                 onClick={() => void copy()}
             />
             {!readOnly &&
                 (authored ? (
                     <ActionIcon
+                        id={"edit-" + message.id}
                         icon={Pencil}
                         label="Edit message"
-                        tooltip="Edit"
-                        muted
+                        tooltip={modelHint ?? "Edit"}
                         disabled={busy || message.id.startsWith("pending-")}
                         onClick={() => onEdit(text)}
                     />
                 ) : (
                     <ActionIcon
+                        id={"regenerate-" + message.id}
+                        tooltip={modelHint}
                         icon={RotateCcw}
                         label="Regenerate"
-                        muted={false}
                         disabled={busy}
                         onClick={onRegenerate}
                     />
@@ -113,5 +111,50 @@ export function MessageActions({
                 {copyStatus}
             </span>
         </span>
+    );
+}
+
+export function MessageVersions({
+    id,
+    versions,
+    busy,
+    onSwitch,
+}: {
+    id: string;
+    versions: NonNullable<ChatMessage["versions"]>;
+    busy: boolean;
+    onSwitch: (version: string) => void;
+}) {
+    const { previous_id: previous, next_id: next, number, total } = versions;
+    return (
+        <div
+            role="group"
+            id={"message-versions-" + id}
+            tabIndex={-1}
+            aria-label="Message versions"
+            className="flex items-center gap-1"
+        >
+            <Button
+                size="sm"
+                appearance="quiet"
+                aria-label="Previous version"
+                disabled={busy || !previous}
+                onClick={() => previous && onSwitch(previous)}
+            >
+                <ChevronLeft size={16} />
+            </Button>
+            <span className="text-xs text-muted-foreground">
+                {number} / {total}
+            </span>
+            <Button
+                size="sm"
+                appearance="quiet"
+                aria-label="Next version"
+                disabled={busy || !next}
+                onClick={() => next && onSwitch(next)}
+            >
+                <ChevronRight size={16} />
+            </Button>
+        </div>
     );
 }

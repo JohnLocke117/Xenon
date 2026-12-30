@@ -1,8 +1,7 @@
-import { DoorOpen, LogOut, Settings, UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { DoorOpen, LogOut, Settings, ChevronDown } from "lucide-react";
+import { DropdownMenu } from "@johnlocke117/compass-ui";
 import { settingsPaths } from "./settings/paths";
 
 export function SidebarAccount({
@@ -14,115 +13,78 @@ export function SidebarAccount({
     profileName: string;
     destination: "chat" | "settings";
 }) {
-    const [open, setOpen] = useState(false);
-    const popupId = useId();
-    const profile = useRef<HTMLDivElement>(null);
-    const trigger = useRef<HTMLButtonElement>(null);
-    const logout = useRef<HTMLButtonElement>(null);
+    const router = useRouter();
     const name = profileName.trim() || "Account";
     const exitSettings = destination === "chat";
     const shortcutLabel = exitSettings ? "Exit Settings" : "Settings";
     const ShortcutIcon = exitSettings ? DoorOpen : Settings;
 
-    useEffect(() => {
-        if (!open) return;
-        logout.current?.focus();
-
-        function dismiss(event: PointerEvent) {
-            if (
-                event.target instanceof Node &&
-                !profile.current?.contains(event.target)
-            )
-                setOpen(false);
-        }
-
-        document.addEventListener("pointerdown", dismiss);
-        return () => document.removeEventListener("pointerdown", dismiss);
-    }, [open]);
-
     return (
-        <footer
-            className={cn(
-                "relative shrink-0 border-t ps-[9px] pt-2 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-out",
-                expanded ? "pe-[3.5625rem] pb-2" : "pe-[9px] pb-14"
-            )}
-        >
-            <div
-                ref={profile}
-                className="relative min-w-0"
-                onBlur={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget))
-                        setOpen(false);
-                }}
-                onKeyDown={(event) => {
-                    if (open && event.key === "Escape") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        trigger.current?.focus();
-                        setOpen(false);
-                    }
-                }}
-            >
-                <Button
-                    ref={trigger}
-                    type="button"
-                    variant="selection"
-                    className="h-11 w-full min-w-0 justify-start gap-0 overflow-hidden p-0"
-                    title={name}
-                    aria-label={`User profile: ${name}`}
-                    aria-expanded={open}
-                    aria-controls={popupId}
-                    onClick={() => setOpen((shown) => !shown)}
-                >
-                    <span className="grid size-11 shrink-0 place-items-center">
-                        <span className="grid size-7 place-items-center rounded-full bg-card">
-                            <UserRound size={16} aria-hidden="true" />
-                        </span>
-                    </span>
-                    <span
-                        className={cn(
-                            "min-w-0 truncate pe-2 motion-safe:transition-opacity",
-                            expanded
-                                ? "opacity-100 motion-safe:delay-75"
-                                : "opacity-0"
+        <footer className="mx-2.5 flex flex-wrap items-center gap-1 border-t py-5">
+            <DropdownMenu
+                side="top"
+                align="start"
+                heading={name}
+                menuLabel="Account"
+                trigger={
+                    <button
+                        type="button"
+                        className="flex h-10 min-w-0 flex-1 items-center gap-4 rounded-control px-1.5 text-sm hover:bg-accent"
+                        aria-label={`User profile: ${name}`}
+                    >
+                        <span
+                            aria-hidden
+                            className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--compass-color-action-disabled-bg)] text-xs"
+                            data-initials={name
+                                .split(/ +/)
+                                .slice(0, 2)
+                                .map((word) => word[0])
+                                .join("")
+                                .toUpperCase()}
+                        />
+                        {expanded && (
+                            <>
+                                <span className="me-auto truncate">{name}</span>
+                                <ChevronDown size={16} />
+                            </>
                         )}
-                    >
-                        {name}
-                    </span>
-                </Button>
-                <div
-                    id={popupId}
-                    hidden={!open}
-                    className={cn(
-                        "absolute bottom-full start-0 z-20 mb-2 rounded-surface border bg-card p-1 shadow-md",
-                        expanded ? "w-full" : "w-36"
-                    )}
-                >
-                    <Button
-                        ref={logout}
-                        form="logout"
-                        type="submit"
-                        variant="ghost"
-                        className="w-full justify-start"
-                    >
-                        <LogOut size={16} aria-hidden="true" /> Log out
-                    </Button>
-                </div>
-            </div>
-            <Button
-                asChild
-                variant="selection"
-                size="icon"
-                className="absolute end-[9px] bottom-2"
-            >
+                    </button>
+                }
+                commands={[
+                    {
+                        id: "workspace",
+                        label: shortcutLabel,
+                        icon: <ShortcutIcon />,
+                        onSelect: () =>
+                            router.push(
+                                exitSettings
+                                    ? "/dashboard"
+                                    : settingsPaths.general
+                            ),
+                    },
+                    {
+                        id: "logout",
+                        label: "Sign out",
+                        separatorBefore: true,
+                        icon: <LogOut />,
+                        onSelect: () => {
+                            const form = document.getElementById("logout");
+                            if (form instanceof HTMLFormElement)
+                                form.requestSubmit();
+                        },
+                    },
+                ]}
+            />
+            {!expanded && !exitSettings && (
                 <Link
-                    href={exitSettings ? "/dashboard" : settingsPaths.general}
+                    href={settingsPaths.general}
                     aria-label={shortcutLabel}
                     title={shortcutLabel}
+                    className="grid size-10 place-items-center hover:bg-accent"
                 >
-                    <ShortcutIcon size={18} aria-hidden="true" />
+                    <ShortcutIcon size={18} />
                 </Link>
-            </Button>
+            )}
         </footer>
     );
 }

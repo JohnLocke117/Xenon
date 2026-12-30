@@ -1,8 +1,16 @@
 "use client";
 
-import { createCodePlugin } from "@streamdown/code";
-import { createMathPlugin } from "@streamdown/math";
-import { ArrowUp, Square } from "lucide-react";
+import { MessageMarkdown } from "./message-markdown";
+import Link from "next/link";
+import { settingsPaths } from "./settings/paths";
+import {
+    ArrowUp,
+    Square,
+    Box,
+    LoaderCircle,
+    Info,
+    TriangleAlert,
+} from "lucide-react";
 import {
     useCallback,
     useEffect,
@@ -11,12 +19,24 @@ import {
     useState,
     type FormEvent,
 } from "react";
-import { Streamdown } from "streamdown";
-import { Button } from "@/components/ui/button";
-import { XenonIcon } from "@/components/xenon-icon";
+
+import {
+    Button,
+    Alert,
+    EmptyState,
+    TextArea,
+    IconButton,
+} from "@johnlocke117/compass-ui";
 import { cn } from "@/lib/utils";
-import { ModelPicker } from "./active-llm";
-import { MessageActions } from "./message-actions";
+import { ChatMenu, type ChatAction } from "./chat-management";
+import { useDraft, type Submission, type Turn } from "./drafts";
+import { useModelPicker } from "./active-llm";
+import {
+    acceptTurn,
+    mergeHistory,
+    submissionBody,
+} from "./conversation-history";
+import { MessageActions, MessageVersions } from "./message-actions";
 import {
     chatFetch,
     ChatHttpError,
@@ -31,15 +51,6 @@ import {
     type SavedChat,
 } from "@/lib/chat-client";
 
-const markdownPlugins = {
-    code: createCodePlugin({ themes: ["github-light", "github-light"] }),
-    math: createMathPlugin({ singleDollarTextMath: true }),
-};
-const unsupportedMarkdownElements = ["img"];
-const messageActionClasses = {
-    user: "hover:bg-primary-foreground/15 focus-visible:outline-primary-foreground",
-    assistant: undefined,
-};
 const EMPTY_HISTORY: ChatHistory = {
     leaf_id: null,
     items: [],
@@ -50,80 +61,6 @@ const RUN_POLL_MS = 1500;
 function resizeComposer(input: HTMLTextAreaElement) {
     input.style.height = "0px";
     input.style.height = input.scrollHeight + "px";
-}
-
-type Turn =
-    | { operation: "send"; text: string }
-    | { operation: "edit"; target: string; text: string }
-    | { operation: "regenerate"; target: string };
-
-type Submission = Turn & { key: string; leaf: string | null };
-
-function submissionBody(submission: Submission) {
-    const path = { expected_leaf_id: submission.leaf };
-    if (submission.operation === "regenerate")
-        return {
-            ...path,
-            operation: submission.operation,
-            target_message_id: submission.target,
-        };
-    const content = [{ type: "text", text: submission.text }];
-    return submission.operation === "edit"
-        ? {
-              ...path,
-              content,
-              operation: submission.operation,
-              target_message_id: submission.target,
-          }
-        : { ...path, content };
-}
-
-function acceptTurn(
-    history: ChatHistory,
-    submission: Submission,
-    run: ChatRun
-): ChatHistory {
-    const reply: ChatMessage = {
-        id: run.output_message_id,
-        role: "assistant",
-        content: [],
-        run,
-    };
-    if (submission.operation === "send") {
-        const pendingId = "pending-" + submission.key;
-        return {
-            ...history,
-            leaf_id: run.output_message_id,
-            items: [
-                ...history.items.map((message) =>
-                    message.id === pendingId
-                        ? { ...message, id: run.input_message_id }
-                        : message
-                ),
-                reply,
-            ],
-        };
-    }
-
-    // A branch shares the visible prefix before its target. The server supplies fresh
-    // version counts and pagination when the stream ends.
-    const target = history.items.findIndex(
-        (message) => message.id === submission.target
-    );
-    const prefix = target < 0 ? [] : history.items.slice(0, target);
-    if (submission.operation === "edit") {
-        prefix.push({
-            id: run.input_message_id,
-            role: "user",
-            content: [{ type: "text", text: submission.text }],
-            run: null,
-        });
-    }
-    return {
-        leaf_id: run.output_message_id,
-        items: [...prefix, reply],
-        next_cursor: null,
-    };
 }
 
 function runNotice(run: ChatRun, hasText = true) {
@@ -147,19 +84,6 @@ function runNotice(run: ChatRun, hasText = true) {
     }
 }
 
-function mergeHistory(current: ChatHistory, latest: ChatHistory): ChatHistory {
-    // Matching the earliest fetched node establishes that its ancestors are unchanged.
-    const first = latest.items[0];
-    if (!first) return latest;
-    const earlier = current.items.findIndex((item) => item.id === first.id);
-    if (earlier <= 0) return latest;
-    return {
-        ...latest,
-        items: [...current.items.slice(0, earlier), ...latest.items],
-        next_cursor: current.next_cursor,
-    };
-}
-
 async function fetchHistory(id: string, signal?: AbortSignal, leaf?: string) {
     const suffix = leaf ? "?leaf_id=" + encodeURIComponent(leaf) : "";
     const response = await chatFetch("/" + id + "/messages" + suffix, {
@@ -177,6 +101,11 @@ async function readConversation(id: string, signal?: AbortSignal) {
 }
 
 type Props = {
+    onAction: (
+        chat: SavedChat,
+        action: ChatAction,
+        opener: HTMLButtonElement
+    ) => void;
     chatId: string | null;
     chat: SavedChat | null;
     onChatChange: (chat: SavedChat) => void;
@@ -194,6 +123,7 @@ type Props = {
 };
 
 export function Conversation({
+    onAction,
     chatId,
     chat,
     onChatChange,
@@ -206,21 +136,31 @@ export function Conversation({
     reportError,
 }: Props) {
     const [history, setHistory] = useState<ChatHistory>(EMPTY_HISTORY);
-    const [draft, setDraft] = useState("");
+    const { draft, setDraft, promote, retry, setRetry, remember } =
+        useDraft(chatId);
     const [notice, setNotice] = useState("");
     const [sending, setSending] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
     const [switching, setSwitching] = useState(false);
     const [switchingModel, setSwitchingModel] = useState(false);
-    const [messageEdit, setMessageEdit] = useState<{
+    const [edit, setMessageEdit] = useState<{
         id: string;
         text: string;
-    } | null>(null);
-    const [retry, setRetry] = useState<Submission | null>(null);
+    } | null>(() =>
+        retry?.operation === "edit"
+            ? { id: retry.target, text: retry.text }
+            : null
+    );
+    // Preserve only unresolved submissions when a chat becomes read-only.
+    const archived = !!chat?.archived_at;
+    if (archived && edit && retry?.operation !== "edit") setMessageEdit(null);
+    const messageEdit = archived ? null : edit;
     const controller = useRef<AbortController | null>(null);
     const conversationArea = useRef<HTMLElement>(null);
     const composerInput = useRef<HTMLTextAreaElement>(null);
     const messageEditor = useRef<HTMLTextAreaElement>(null);
+    const pendingFocus = useRef<string | null>(null);
+    const wasArchived = useRef(archived);
     const versionFocus = useRef<string | null>(null);
     const transcript = useRef<HTMLDivElement>(null);
     const followTranscript = useRef(false);
@@ -231,20 +171,14 @@ export function Conversation({
         if (editingMessageId) messageEditor.current?.focus();
     }, [editingMessageId]);
 
-    useLayoutEffect(() => {
-        const input = composerInput.current;
-        if (input && !window.CSS?.supports("field-sizing", "content"))
-            resizeComposer(input);
-    }, [draft]);
-
-    useEffect(() => {
-        const input = composerInput.current;
-        if (
-            !input ||
-            window.CSS?.supports("field-sizing", "content") ||
-            typeof ResizeObserver === "undefined"
-        )
-            return;
+    const mountComposer = useCallback((input: HTMLTextAreaElement | null) => {
+        composerInput.current = input;
+        if (!input) return;
+        // Compass adds a visible character counter when given a maxLength prop.
+        input.maxLength = 16_000;
+        if (window.CSS?.supports("field-sizing", "content")) return;
+        resizeComposer(input);
+        if (typeof ResizeObserver === "undefined") return;
         let width = input.getBoundingClientRect().width;
         const observer = new ResizeObserver(() => {
             const nextWidth = input.getBoundingClientRect().width;
@@ -253,8 +187,17 @@ export function Conversation({
             resizeComposer(input);
         });
         observer.observe(input);
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            composerInput.current = null;
+        };
     }, []);
+
+    useLayoutEffect(() => {
+        const input = composerInput.current;
+        if (input && !window.CSS?.supports("field-sizing", "content"))
+            resizeComposer(input);
+    }, [draft]);
 
     useLayoutEffect(() => {
         const area = transcript.current;
@@ -354,6 +297,7 @@ export function Conversation({
 
     async function send(submission: Submission) {
         if (
+            !ready ||
             (chatId && !chat) ||
             chat?.archived_at ||
             (!chatId && submission.operation !== "send") ||
@@ -366,10 +310,10 @@ export function Conversation({
         controller.current = requestController;
         setSending(true);
         setNotice("");
-        setRetry(null);
+        const replay = retry === submission;
         const optimisticId = "pending-" + submission.key;
         const branch = submission.operation !== "send";
-        if (submission.operation === "send") {
+        if (submission.operation === "send" && !replay) {
             followTranscript.current = true;
             const authored: ChatMessage = {
                 id: optimisticId,
@@ -390,10 +334,13 @@ export function Conversation({
                 const created = await createChat(requestController.signal);
                 if (requestController.signal.aborted) return;
                 targetId = created.id;
+                promote(targetId);
                 createdChatId.current = targetId;
                 onChatCreated(created);
             }
 
+            // A route change can abort our reader after the server has committed.
+            remember(targetId, submission);
             const response = await chatFetch("/" + targetId + "/runs", {
                 method: "POST",
                 headers: {
@@ -409,7 +356,8 @@ export function Conversation({
                     ?.includes("application/json")
             ) {
                 accepted = readRun(await response.json());
-                if (submission.operation === "send") setDraft("");
+                setRetry(null, targetId);
+                if (submission.operation === "send") setDraft("", targetId);
                 if (submission.operation === "edit") setMessageEdit(null);
                 await load(targetId, requestController.signal, branch);
                 onChanged();
@@ -419,9 +367,10 @@ export function Conversation({
                 throw new Error("The response stream was missing.");
             for await (const event of readChatEvents(response.body)) {
                 if (event.type === "accepted") {
+                    setRetry(null, targetId);
                     accepted = event.run;
                     const run = event.run;
-                    if (submission.operation === "send") setDraft("");
+                    if (submission.operation === "send") setDraft("", targetId);
                     if (submission.operation === "edit") setMessageEdit(null);
                     setHistory((current) =>
                         acceptTurn(current, submission, run)
@@ -458,12 +407,20 @@ export function Conversation({
             }
             if (!terminal)
                 throw new Error("The response connection ended early.");
-            setNotice(runNotice(terminal, receivedText));
+            setNotice(
+                terminal.status === "completed"
+                    ? runNotice(terminal, receivedText)
+                    : ""
+            );
             await load(targetId, requestController.signal, branch);
         } catch (error: unknown) {
             if (requestController.signal.aborted) return;
             setNotice(reportError(error));
             if (!accepted) {
+                pendingFocus.current =
+                    submission.operation === "edit"
+                        ? "message-editor"
+                        : "chat-composer";
                 setHistory((current) => ({
                     ...current,
                     items: current.items.filter(
@@ -474,9 +431,11 @@ export function Conversation({
                     targetId &&
                     (!(error instanceof ChatHttpError) || error.status >= 500)
                 ) {
-                    setRetry(submission);
+                    pendingFocus.current = "retry-send";
+                    setRetry(submission, targetId);
                     return;
                 }
+                setRetry(null, targetId);
             }
             if (
                 targetId &&
@@ -498,7 +457,13 @@ export function Conversation({
     }
 
     async function switchVersion(version: string) {
-        if (!chatId || !history.leaf_id || controller.current || activeRunId)
+        if (
+            !chatId ||
+            !history.leaf_id ||
+            controller.current ||
+            activeRunId ||
+            retry
+        )
             return;
         const request = new AbortController();
         controller.current = request;
@@ -588,7 +553,7 @@ export function Conversation({
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const text = draft.trim();
-        if (text && !composerDisabled && !interactionBusy)
+        if (ready && text && !composerDisabled && !interactionBusy)
             startTurn({ operation: "send", text });
     }
 
@@ -604,12 +569,47 @@ export function Conversation({
     const interactionBusy = pathBusy || managing;
     const composerDisabled =
         (chatId !== null && !chat) ||
-        !!chat?.archived_at ||
+        archived ||
+        !!messageEdit ||
         creating ||
         sending ||
         switching ||
         !!retry;
-    const empty = history.items.length === 0 && (!chatId || !!chat);
+    const empty =
+        !chat?.archived_at && history.items.length === 0 && (!chatId || !!chat);
+    const { picker, setup, ready } = useModelPicker({
+        busy: sending || !!activeRunId,
+        switching: switchingModel,
+        onSwitchingChange: setSwitchingModel,
+    });
+    const modelHint =
+        setup === "connect"
+            ? "Connect a model to send, edit or regenerate messages."
+            : setup === "choose"
+              ? "Choose a model to send messages."
+              : undefined;
+
+    useLayoutEffect(() => {
+        if (wasArchived.current && !archived)
+            pendingFocus.current = retry ? "retry-send" : "chat-composer";
+        wasArchived.current = archived;
+        const id = pendingFocus.current;
+        if (!id || sending || managing) return;
+        pendingFocus.current = null;
+        // A network failure must not take focus from another interaction.
+        if (
+            document.querySelector('[role="dialog"]') ||
+            (document.activeElement !== document.body &&
+                !conversationArea.current?.contains(document.activeElement))
+        )
+            return;
+        const target = document.getElementById(id);
+        if (target && !target.matches(":disabled")) target.focus();
+        else conversationArea.current?.focus();
+    }, [archived, sending, managing, retry, editingMessageId]);
+
+    const recovery =
+        activeRun?.status === "failed" || activeRun?.status === "interrupted";
     const statusText =
         notice ||
         (activeRun && runNotice(activeRun, !!lastMessage?.content.length)) ||
@@ -626,10 +626,43 @@ export function Conversation({
             )}
         >
             {chat && (
-                <header className="flex min-h-13 shrink-0 items-center border-b py-2 pe-4 ps-14 md:px-6">
-                    <h1 className="min-w-0 text-base font-semibold wrap-anywhere">
+                <header className="flex min-h-16 sm:min-h-[68px] shrink-0 items-center py-2 pe-4 ps-14 md:px-9">
+                    <h1
+                        className="min-w-0 truncate text-base font-medium"
+                        title={chat.title}
+                    >
                         {chat.title}
                     </h1>
+                    <div className="ms-auto flex items-center gap-2">
+                        {chat.archived_at && (
+                            <>
+                                <strong className="text-sm">Archived</strong>
+                                <Button
+                                    appearance="secondary"
+                                    disabled={interactionBusy}
+                                    onClick={(event) =>
+                                        onAction(
+                                            chat,
+                                            "archive",
+                                            event.currentTarget
+                                        )
+                                    }
+                                >
+                                    Restore
+                                </Button>
+                            </>
+                        )}
+                        <ChatMenu
+                            header
+                            selected
+                            chat={chat}
+                            renameDisabled={managing || switching}
+                            mutationDisabled={interactionBusy}
+                            onAction={(action, opener) =>
+                                onAction(chat, action, opener)
+                            }
+                        />
+                    </div>
                 </header>
             )}
             <div
@@ -643,7 +676,7 @@ export function Conversation({
                         64;
                 }}
             >
-                <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">
+                <div className="mx-auto flex min-h-full w-full max-w-[784px] flex-col gap-5 px-4 py-7 sm:px-8 sm:pt-[42px]">
                     {chatId && !chat && !history.items.length && (
                         <p
                             role={notice ? undefined : "status"}
@@ -657,7 +690,7 @@ export function Conversation({
                     {history.next_cursor && (
                         <Button
                             size="sm"
-                            variant="outline"
+                            appearance="secondary"
                             className="self-center"
                             disabled={interactionBusy}
                             onClick={() => void loadEarlier()}
@@ -671,351 +704,478 @@ export function Conversation({
                                 <li
                                     key={message.id}
                                     className={cn(
-                                        "group/message w-fit min-w-24 max-w-[93%] rounded-surface px-4 py-3 text-sm leading-relaxed sm:max-w-[84%]",
-                                        message.role === "user"
-                                            ? "ms-auto bg-primary text-primary-foreground"
-                                            : "me-auto bg-muted"
+                                        "flex flex-col min-w-0 text-base leading-6",
+                                        message.role === "user" &&
+                                            messageEdit?.id !== message.id
+                                            ? "ms-auto max-w-[93%] items-end sm:max-w-[84%]"
+                                            : "w-full"
                                     )}
                                 >
-                                    <div
-                                        className={cn(
-                                            "mb-2 flex items-center gap-2 text-xs font-semibold",
-                                            message.role === "user"
-                                                ? "text-primary-foreground/75"
-                                                : "text-muted-foreground"
-                                        )}
-                                    >
-                                        {message.role === "assistant" && (
-                                            <span className="grid size-7 place-items-center rounded-full bg-muted text-foreground">
-                                                <XenonIcon size={16} />
-                                            </span>
-                                        )}
-                                        <span>
-                                            {message.role === "user"
-                                                ? "You"
-                                                : "Assistant"}
-                                        </span>
-                                        {messageEdit?.id !== message.id && (
-                                            <MessageActions
-                                                message={message}
-                                                readOnly={
-                                                    !chat || !!chat.archived_at
-                                                }
-                                                busy={
-                                                    interactionBusy || !!retry
-                                                }
-                                                onEdit={(text) =>
-                                                    setMessageEdit({
-                                                        id: message.id,
-                                                        text,
-                                                    })
-                                                }
-                                                onRegenerate={() =>
-                                                    startTurn({
-                                                        operation: "regenerate",
-                                                        target: message.id,
-                                                    })
-                                                }
-                                            />
-                                        )}
-                                    </div>
                                     {messageEdit?.id === message.id ? (
-                                        <form
-                                            className="space-y-2"
-                                            onSubmit={(event) => {
-                                                event.preventDefault();
-                                                const value =
-                                                    messageEdit.text.trim();
-                                                if (
-                                                    value &&
-                                                    !interactionBusy &&
-                                                    !retry
-                                                )
-                                                    startTurn({
-                                                        operation: "edit",
-                                                        target: message.id,
-                                                        text: value,
-                                                    });
-                                            }}
-                                        >
-                                            <textarea
-                                                ref={messageEditor}
-                                                aria-label="Edit message"
-                                                className="min-h-20 w-full rounded-control border bg-card p-2 text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                                maxLength={16_000}
-                                                value={messageEdit.text}
-                                                disabled={sending || !!retry}
-                                                onChange={(event) =>
-                                                    setMessageEdit({
-                                                        id: message.id,
-                                                        text: event.target
-                                                            .value,
-                                                    })
-                                                }
-                                            />
-                                            <div className="flex flex-wrap gap-2">
-                                                <Button
-                                                    size="sm"
-                                                    className="bg-card text-foreground hover:bg-accent focus-visible:outline-primary-foreground"
+                                        <>
+                                            <form
+                                                className="message-editor w-full space-y-3 rounded-control border bg-card px-5 py-3 focus-within:border-ring"
+                                                onSubmit={(event) => {
+                                                    event.preventDefault();
+                                                    const value =
+                                                        messageEdit.text.trim();
+                                                    if (
+                                                        value &&
+                                                        !interactionBusy &&
+                                                        !retry
+                                                    )
+                                                        startTurn({
+                                                            operation: "edit",
+                                                            target: message.id,
+                                                            text: value,
+                                                        });
+                                                }}
+                                            >
+                                                <TextArea
+                                                    autoGrow
+                                                    hideLabel
+                                                    id="message-editor"
+                                                    ref={messageEditor}
+                                                    label="Edit message"
+                                                    appearance="embedded"
+                                                    maxLength={16_000}
+                                                    value={messageEdit.text}
                                                     disabled={
-                                                        interactionBusy ||
-                                                        !!retry ||
-                                                        !messageEdit.text.trim()
+                                                        sending || !!retry
                                                     }
-                                                >
-                                                    Save and generate
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className={
-                                                        messageActionClasses[
-                                                            message.role
-                                                        ]
+                                                    onChange={(event) =>
+                                                        setMessageEdit({
+                                                            id: message.id,
+                                                            text: event.target
+                                                                .value,
+                                                        })
                                                     }
-                                                    disabled={sending}
-                                                    onClick={() =>
-                                                        setMessageEdit(null)
-                                                    }
-                                                >
-                                                    Cancel edit
-                                                </Button>
-                                            </div>
-                                        </form>
+                                                />
+                                                <div className="flex flex-wrap justify-end gap-2">
+                                                    <Button
+                                                        type="button"
+
+                                                        appearance="quiet"
+                                                        disabled={sending}
+                                                        onClick={() => {
+                                                            pendingFocus.current =
+                                                                "edit-" +
+                                                                message.id;
+                                                            setMessageEdit(
+                                                                null
+                                                            );
+                                                            if (
+                                                                retry?.operation ===
+                                                                "edit"
+                                                            ) {
+                                                                setRetry(null);
+                                                                setNotice("");
+                                                            }
+                                                        }}
+                                                    >
+                                                        Cancel
+                                                    </Button>
+                                                    <Button
+                                                        type="submit"
+
+                                                        disabled={
+                                                            interactionBusy ||
+                                                            !!retry ||
+                                                            !ready ||
+                                                            !messageEdit.text.trim()
+                                                        }
+                                                    >
+                                                        Save and generate
+                                                    </Button>
+                                                </div>
+                                            </form>
+                                            <p className="flex items-center gap-2 mt-3 text-sm text-[var(--compass-color-status-info-text)]">
+                                                <Info size={16} aria-hidden />
+                                                Your original message and
+                                                replies will remain available.
+                                            </p>
+                                        </>
                                     ) : (
                                         <>
                                             {message.content.map(
                                                 (part, index) =>
                                                     part.type === "markdown" ? (
-                                                        <Streamdown
+                                                        <MessageMarkdown
                                                             key={index}
-                                                            className="min-w-0 wrap-anywhere overflow-x-auto"
-                                                            plugins={
-                                                                markdownPlugins
-                                                            }
-                                                            isAnimating={isActive(
+                                                            text={part.text}
+                                                            streaming={isActive(
                                                                 message.run
                                                             )}
-                                                            skipHtml
-                                                            disallowedElements={
-                                                                unsupportedMarkdownElements
-                                                            }
-                                                        >
-                                                            {part.text}
-                                                        </Streamdown>
+                                                        />
                                                     ) : (
                                                         <p
                                                             key={index}
-                                                            className="whitespace-pre-wrap wrap-anywhere"
+                                                            className={cn(
+                                                                "whitespace-pre-wrap wrap-anywhere",
+                                                                message.role ===
+                                                                    "user" &&
+                                                                    "rounded-control bg-muted px-5 py-4"
+                                                            )}
                                                         >
                                                             {part.text}
                                                         </p>
                                                     )
                                             )}
-                                            {message.versions && (
-                                                <div
-                                                    role="group"
-                                                    id={
-                                                        "message-versions-" +
-                                                        message.id
-                                                    }
-                                                    tabIndex={-1}
-                                                    aria-label="Message versions"
-                                                    className="mt-2 flex items-center gap-1"
-                                                >
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        className={
-                                                            messageActionClasses[
-                                                                message.role
-                                                            ]
-                                                        }
-                                                        aria-label="Previous version"
-                                                        disabled={
-                                                            interactionBusy ||
-                                                            !message.versions
-                                                                .previous_id
-                                                        }
-                                                        onClick={() =>
-                                                            message.versions
-                                                                ?.previous_id &&
-                                                            void switchVersion(
-                                                                message.versions
-                                                                    .previous_id
-                                                            )
-                                                        }
-                                                    >
-                                                        ‹
-                                                    </Button>
-                                                    <span
-                                                        className={cn(
-                                                            "text-xs",
-                                                            message.role ===
-                                                                "user"
-                                                                ? "text-primary-foreground/75"
-                                                                : "text-muted-foreground"
-                                                        )}
-                                                    >
-                                                        {
-                                                            message.versions
-                                                                .number
-                                                        }{" "}
-                                                        of{" "}
-                                                        {message.versions.total}
-                                                    </span>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        className={
-                                                            messageActionClasses[
-                                                                message.role
-                                                            ]
-                                                        }
-                                                        aria-label="Next version"
-                                                        disabled={
-                                                            interactionBusy ||
-                                                            !message.versions
-                                                                .next_id
-                                                        }
-                                                        onClick={() =>
-                                                            message.versions
-                                                                ?.next_id &&
-                                                            void switchVersion(
-                                                                message.versions
-                                                                    .next_id
-                                                            )
-                                                        }
-                                                    >
-                                                        ›
-                                                    </Button>
-                                                </div>
-                                            )}
                                         </>
                                     )}
+                                    {message === lastMessage &&
+                                        recovery &&
+                                        activeRun && (
+                                            <Alert
+                                                className="my-3"
+                                                role="alert"
+                                                tone={
+                                                    activeRun.status ===
+                                                    "failed"
+                                                        ? "error"
+                                                        : "warning"
+                                                }
+                                                heading={
+                                                    activeRun.status ===
+                                                    "failed"
+                                                        ? "Response failed"
+                                                        : "Response interrupted"
+                                                }
+                                                action={
+                                                    !chat?.archived_at &&
+                                                    ready &&
+                                                    !interactionBusy &&
+                                                    !retry
+                                                        ? {
+                                                              label: "Regenerate",
+                                                              onClick: () =>
+                                                                  startTurn({
+                                                                      operation:
+                                                                          "regenerate",
+                                                                      target: message.id,
+                                                                  }),
+                                                          }
+                                                        : undefined
+                                                }
+                                            >
+                                                {activeRun.status ===
+                                                "interrupted" ? (
+                                                    "Xenon recovered the last saved text. Some of the response may be missing."
+                                                ) : (
+                                                    <>
+                                                        <span>
+                                                            {runNotice(
+                                                                activeRun
+                                                            )}
+                                                        </span>{" "}
+                                                        {message.content
+                                                            .length > 0
+                                                            ? "The text above is still available to copy."
+                                                            : "Try generating the response again."}
+                                                    </>
+                                                )}
+                                            </Alert>
+                                        )}
+                                    {message === lastMessage &&
+                                        activeRun?.status === "cancelled" &&
+                                        !notice &&
+                                        !retry && (
+                                            <p
+                                                role="status"
+                                                className="my-4 flex items-center gap-2 text-sm text-muted-foreground"
+                                            >
+                                                <Square size={14} aria-hidden />
+                                                {statusText}
+                                            </p>
+                                        )}
+                                    <div className="flex flex-wrap items-center gap-3 mt-1">
+                                        <span className="sr-only">
+                                            {message.role === "user"
+                                                ? "You"
+                                                : "Assistant"}
+                                        </span>
+                                        {messageEdit?.id !== message.id &&
+                                            !isActive(message.run) && (
+                                                <MessageActions
+                                                    modelHint={modelHint}
+                                                    message={message}
+                                                    readOnly={
+                                                        !chat ||
+                                                        !!chat.archived_at ||
+                                                        (recovery &&
+                                                            message ===
+                                                                lastMessage)
+                                                    }
+                                                    busy={
+                                                        !ready ||
+                                                        interactionBusy ||
+                                                        !!retry
+                                                    }
+                                                    onEdit={(text) =>
+                                                        setMessageEdit({
+                                                            id: message.id,
+                                                            text,
+                                                        })
+                                                    }
+                                                    onRegenerate={() =>
+                                                        startTurn({
+                                                            operation:
+                                                                "regenerate",
+                                                            target: message.id,
+                                                        })
+                                                    }
+                                                />
+                                            )}
+                                        {messageEdit?.id !== message.id &&
+                                            message.versions && (
+                                                <MessageVersions
+                                                    id={message.id}
+                                                    versions={message.versions}
+                                                    busy={
+                                                        interactionBusy ||
+                                                        !!retry
+                                                    }
+                                                    onSwitch={switchVersion}
+                                                />
+                                            )}
+                                    </div>
                                 </li>
                             ))}
                         </ol>
                     )}
+                    {!empty &&
+                        !retry &&
+                        ((!recovery && activeRun?.status !== "cancelled") ||
+                            notice) &&
+                        statusText && (
+                            <p
+                                role="status"
+                                className="flex items-center gap-2 text-sm text-muted-foreground"
+                            >
+                                {activeRunId && (
+                                    <LoaderCircle
+                                        aria-hidden
+                                        size={16}
+                                        className="motion-safe:animate-spin"
+                                    />
+                                )}
+                                {statusText}
+                            </p>
+                        )}
                 </div>
             </div>
-            <div
-                className={cn(
-                    "mx-auto w-full max-w-3xl shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-5",
-                    empty && "my-auto py-8 sm:py-8"
-                )}
-            >
-                {empty && (
-                    <div className="mb-6 flex flex-col items-center gap-3 text-center">
-                        <XenonIcon size={48} />
-                        <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                            Let’s Get Started
-                        </h2>
-                    </div>
-                )}
-                <form
-                    onSubmit={submit}
-                    className="relative rounded-panel border bg-card p-3 shadow-sm"
-                >
-                    <label htmlFor="chat-composer" className="sr-only">
-                        Message Xenon
-                    </label>
-                    <textarea
-                        ref={composerInput}
-                        id="chat-composer"
-                        value={draft}
-                        onChange={(event) => setDraft(event.target.value)}
-                        maxLength={16_000}
-                        disabled={composerDisabled}
-                        placeholder="Ask Xenon"
-                        enterKeyHint="send"
-                        rows={1}
-                        onKeyDown={(event) => {
-                            if (
-                                event.key !== "Enter" ||
-                                event.shiftKey ||
-                                event.nativeEvent.isComposing ||
-                                event.nativeEvent.keyCode === 229
-                            )
-                                return;
-                            event.preventDefault();
-                            if (!event.repeat)
-                                event.currentTarget.form?.requestSubmit();
-                        }}
-                        className="field-sizing-content block min-h-6 max-h-[min(12rem,32dvh)] w-full resize-none overflow-y-auto bg-transparent p-0 text-base/6 outline-none placeholder:text-muted-foreground"
-                    />
-                    <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-                        <ModelPicker
-                            busy={sending || !!activeRunId}
-                            openBelow={empty}
-                            switching={switchingModel}
-                            onSwitchingChange={setSwitchingModel}
-                        />
-                        {activeRunId ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={activeRun?.cancellation_requested}
-                                onClick={() => void stop()}
-                            >
-                                <Square size={14} aria-hidden="true" /> Stop
-                            </Button>
-                        ) : retry ? (
-                            <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => setRetry(null)}
-                                >
-                                    Edit draft
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={switchingModel}
-                                    onClick={() => void send(retry)}
-                                >
-                                    Retry send
-                                </Button>
-                            </div>
-                        ) : (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                className="aspect-square shrink-0 p-0"
-                                disabled={
-                                    composerDisabled ||
-                                    !draft.trim() ||
-                                    interactionBusy
-                                }
-                                aria-label="Send message"
-                            >
-                                <ArrowUp size={16} aria-hidden="true" />
-                            </Button>
-                        )}
-                    </div>
-                </form>
-                <p
-                    role={
-                        notice &&
-                        activeRun?.status !== "cancelled" &&
-                        activeRun?.status !== "completed"
-                            ? "alert"
-                            : "status"
-                    }
+            {chat?.archived_at ? (
+                <div className="mx-auto w-full max-w-[784px] px-4 sm:px-8">
+                    <p className="flex items-center gap-2 border-t pt-10 pb-20 text-sm text-[var(--compass-color-status-info-text)]">
+                        <Info size={16} aria-hidden className="shrink-0" />{" "}
+                        Restore this conversation to send, edit or regenerate
+                        messages.
+                    </p>
+                </div>
+            ) : (
+                <div
                     className={cn(
-                        "px-2 text-xs text-muted-foreground empty:hidden not-empty:pt-2",
-                        notice &&
-                            (!activeRun || activeRun.status === "failed") &&
-                            "text-destructive"
+                        "conversation-composer mx-auto w-full max-w-[784px] shrink-0 px-4 pb-[max(2.25rem,env(safe-area-inset-bottom))] sm:px-8 sm:pb-8",
+                        empty && "my-auto pt-2 pb-8",
+                        empty && setup === "choose" && "sm:pt-10"
                     )}
                 >
-                    {statusText}
-                </p>
-            </div>
+                    {empty && setup === "connect" ? (
+                        <EmptyState
+                            layout="onboarding"
+                            icon={<Box />}
+                            className="mx-auto max-w-[600px] sm:-translate-y-10"
+                            heading="Connect a model"
+                            action={
+                                <Link
+                                    href={settingsPaths.models}
+                                    className="inline-flex h-10 items-center rounded-control bg-primary px-4 text-sm text-primary-foreground"
+                                >
+                                    Add configuration
+                                </Link>
+                            }
+                        >
+                            <span className="mx-auto block max-w-80">
+                                Add an OpenRouter API key and choose a model to
+                                start chatting.
+                            </span>
+                        </EmptyState>
+                    ) : (
+                        empty && (
+                            <h2 className="mb-8 text-center font-editorial text-4xl sm:text-[40px] leading-12">
+                                What’s on your mind?
+                            </h2>
+                        )
+                    )}
+                    {retry && (
+                        <div
+                            role={sending ? "status" : "alert"}
+                            className="mb-6 space-y-1 text-sm"
+                        >
+                            <p
+                                className={cn(
+                                    "flex items-center gap-2 font-medium",
+                                    !sending &&
+                                        "text-[var(--compass-color-status-warning-text)]"
+                                )}
+                            >
+                                {!sending && (
+                                    <TriangleAlert
+                                        aria-hidden
+                                        size={18}
+                                        className="shrink-0"
+                                    />
+                                )}
+                                {sending
+                                    ? "Retrying your message…"
+                                    : "We couldn’t confirm whether your message was sent."}
+                            </p>
+                            <p
+                                className={cn(
+                                    "text-muted-foreground",
+                                    !sending && "ps-6"
+                                )}
+                            >
+                                {sending
+                                    ? "Checking whether Xenon already received it."
+                                    : "You can safely retry without sending it twice."}
+                            </p>
+                        </div>
+                    )}
+                    {!(empty && setup === "connect") && (
+                        <form
+                            onSubmit={submit}
+                            className="relative rounded-control border bg-card px-3 pt-2 pb-3 focus-within:border-ring [&_textarea]:px-2"
+                        >
+                            <TextArea
+                                label="Message Xenon"
+                                hideLabel
+                                appearance="embedded"
+                                autoGrow
+                                ref={mountComposer}
+                                id="chat-composer"
+                                value={draft}
+                                onChange={(event) =>
+                                    setDraft(event.target.value)
+                                }
+                                disabled={composerDisabled}
+                                placeholder={
+                                    messageEdit
+                                        ? "Finish editing to send a new message."
+                                        : "Ask Xenon"
+                                }
+                                enterKeyHint="send"
+                                rows={1}
+                                onKeyDown={(event) => {
+                                    if (
+                                        event.key !== "Enter" ||
+                                        event.shiftKey ||
+                                        event.nativeEvent.isComposing ||
+                                        event.nativeEvent.keyCode === 229
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    if (!event.repeat)
+                                        event.currentTarget.form?.requestSubmit();
+                                }}
+                            />
+                            <div
+                                className={cn(
+                                    "flex flex-wrap items-center justify-end gap-2",
+                                    retry
+                                        ? "mt-[22px] sm:justify-between"
+                                        : "mt-3.5 sm:mt-2.5"
+                                )}
+                            >
+                                {picker}
+                                {activeRunId ? (
+                                    <IconButton
+                                        type="button"
+                                        aria-label="Stop"
+                                        icon={<Square fill="currentColor" />}
+                                        appearance="primary"
+                                        disabled={
+                                            activeRun?.cancellation_requested
+                                        }
+                                        onClick={() => void stop()}
+                                    />
+                                ) : retry ? (
+                                    <div className="flex min-w-0 shrink-0 flex-wrap justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            appearance="secondary"
+                                            disabled={sending}
+                                            onClick={() => {
+                                                pendingFocus.current =
+                                                    retry.operation === "edit"
+                                                        ? "message-editor"
+                                                        : retry.operation ===
+                                                            "regenerate"
+                                                          ? "regenerate-" +
+                                                            retry.target
+                                                          : "chat-composer";
+                                                setRetry(null);
+                                                setNotice("");
+                                            }}
+                                        >
+                                            {retry.operation === "regenerate"
+                                                ? "Cancel retry"
+                                                : retry.operation === "edit"
+                                                  ? "Edit message"
+                                                  : "Edit draft"}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            id="retry-send"
+                                            leadingIcon={
+                                                sending ? (
+                                                    <LoaderCircle className="motion-safe:animate-spin" />
+                                                ) : undefined
+                                            }
+                                            disabled={
+                                                !ready ||
+                                                interactionBusy ||
+                                                !chat
+                                            }
+                                            onClick={() => void send(retry)}
+                                        >
+                                            Retry send
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <IconButton
+                                        icon={<ArrowUp />}
+                                        appearance="primary"
+                                        type="submit"
+                                        disabled={
+                                            composerDisabled ||
+                                            !ready ||
+                                            !draft.trim() ||
+                                            interactionBusy
+                                        }
+                                        aria-label="Send message"
+                                        aria-describedby={
+                                            modelHint ? "model-hint" : undefined
+                                        }
+                                    />
+                                )}
+                            </div>
+                        </form>
+                    )}
+                    {modelHint && (!empty || setup === "choose") && (
+                        <p
+                            id="model-hint"
+                            role="status"
+                            className="mt-3 text-center text-sm text-muted-foreground"
+                        >
+                            {modelHint}
+                        </p>
+                    )}
+                    {empty && notice && !retry && (
+                        <Alert role="alert" tone="error" heading={notice} />
+                    )}
+                </div>
+            )}
         </section>
     );
 }

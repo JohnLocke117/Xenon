@@ -1,50 +1,223 @@
 @import "tailwindcss";
-@import "./theme.css";
-@import "tw-animate-css";
+
 @import "katex/dist/katex.min.css";
 
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";
 @source "../../node_modules/@streamdown/math/dist/*.js";
 
-@font-face {
-    font-family: "Avenir Next";
-    src: url("../../assets/fonts/AvenirNext-Regular.ttf") format("truetype");
-    font-style: normal;
-    font-weight: 400;
-    font-display: swap;
-}
-
 @theme inline {
-    --color-background: var(--background);
-    --color-foreground: var(--foreground);
-    --color-card: var(--card);
-    --color-card-foreground: var(--foreground);
-    --color-primary: var(--primary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-muted: var(--muted);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-accent: var(--accent);
-    --color-border: var(--border);
-    --color-input: var(--input);
-    --color-ring: var(--ring);
-    --color-destructive: var(--destructive);
-    --color-success: var(--success);
-    --color-success-surface: var(--success-surface);
-    --radius-control: var(--xenon-control-radius);
-    --radius-surface: var(--xenon-surface-radius);
-    --radius-panel: var(--xenon-panel-radius);
-    --font-sans: var(--xenon-font);
+    --font-editorial: var(--compass-type-heading-page-font-family), serif;
+    --color-background: var(--compass-color-bg-canvas);
+    --color-foreground: var(--compass-color-text-primary);
+    --color-card: var(--compass-color-bg-surface);
+    --color-primary: var(--compass-color-action-primary-bg-default);
+    --color-primary-foreground: var(--compass-color-action-primary-fg);
+    --color-muted: var(--compass-color-bg-subtle);
+    --color-muted-foreground: var(--compass-color-text-secondary);
+    --color-accent: var(--compass-color-action-quiet-bg-hover);
+    --color-border: var(--compass-color-border-subtle);
+    --color-ring: var(--compass-color-border-focus);
+    --color-destructive: var(--compass-color-status-error-text);
+    --color-success: var(--compass-color-status-success-text);
+    --radius-control: var(--compass-radius-md);
+    --font-sans: var(--compass-type-body-default-font-family), sans-serif;
 }
 
-body {
-    background: var(--background);
-    color: var(--foreground);
-    font-family: var(--xenon-font);
+.xenon {
+    min-height: 100dvh;
+    background: var(--compass-color-bg-canvas);
+    color: var(--compass-color-text-primary);
+    font-family: var(--compass-type-body-default-font-family), sans-serif;
 }
 
 @layer base {
     * {
-        border-color: var(--border);
+        border-color: var(--compass-color-border-subtle);
+    }
+}
+
+[data-initials]::before {
+    content: attr(data-initials);
+}
+[role="dialog"].workspace-drawer {
+    width: min(318px, 100vw);
+    padding: 0;
+    gap: 0;
+}
+.workspace-drawer > header {
+    position: absolute;
+    inset-inline-end: 12px;
+    top: 14px;
+    z-index: 1;
+}
+.workspace-drawer > header h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.workspace-drawer > div {
+    background: var(--compass-color-bg-sidebar);
+    min-height: 0;
+    flex: 1;
+}
+
+.search-tabs [role="tabpanel"]:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+}
+
+.transcript-prose :is(h1, h2, h3) {
+    font-family: var(--compass-type-heading-section-font-family), serif;
+    font-weight: 400;
+    margin-block: 1.5rem 1rem;
+}
+.transcript-prose figure {
+    margin-block: 1.5rem;
+    min-height: 104px;
+    font:
+        var(--compass-type-label-default-font-weight)
+            var(--compass-type-label-default-font-size)/var(
+                --compass-type-label-default-line-height
+            )
+            var(--compass-type-label-default-font-family),
+        sans-serif;
+}
+
+[role="dialog"].x-dialog {
+    width: min(var(--dialog-width, 544px), 100% - 32px);
+    min-height: min(var(--dialog-height, 348px), 100dvh - 32px);
+    padding: clamp(16px, 4vw, 32px);
+}
+.x-dialog > div {
+    flex: 1;
+    min-width: 0;
+}
+.chat-confirmation {
+    --dialog-width: 480px;
+    --dialog-height: 292px;
+}
+.search-dialog {
+    --dialog-width: 720px;
+    --dialog-height: 696px;
+    height: min(696px, 100dvh - 32px);
+}
+.preview-dialog {
+    --dialog-width: 792px;
+}
+button.search-result {
+    width: 100%;
+    height: auto;
+    min-height: 58px;
+    padding: 16px 8px 16px 0;
+    text-align: start;
+    justify-content: start;
+}
+button.search-result > span {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    text-align: start;
+}
+.search-tabs [role="tab"] {
+    min-width: min(112px, 45%);
+    justify-content: center;
+}
+.search-tabs [role="tablist"] {
+    border-bottom: 1px solid var(--compass-color-border-subtle);
+}
+.search-tabs [role="tabpanel"] > div:only-child {
+    margin-block: auto;
+}
+@media (max-height: 480px) {
+    .search-dialog .search-tabs {
+        flex: none;
+    }
+    .search-dialog > div {
+        min-height: 300px;
+    }
+}
+
+article.model-card {
+    position: relative;
+    min-height: 192px;
+    padding: 20px 28px 19px;
+    gap: 9px;
+}
+.model-card > span:first-child {
+    padding-inline-start: 36px;
+    justify-content: start;
+    padding-inline-end: 44px;
+}
+.model-editor {
+    --dialog-width: 888px;
+    --dialog-height: 852px;
+}
+.account-removal {
+    --dialog-height: 368px;
+}
+.token-reveal {
+    --dialog-height: 344px;
+}
+
+.xenon :is(a, button, textarea):focus-visible {
+    outline: 2px solid var(--compass-color-border-focus);
+    outline-offset: 2px;
+}
+.xenon
+    :is(.message-editor, .conversation-composer)
+    [data-plain]:has(textarea:focus),
+.xenon :is(.message-editor, .conversation-composer) textarea:focus-visible {
+    outline: none;
+}
+.xenon :is(.message-editor, .conversation-composer form):has(textarea:focus) {
+    outline: 2px solid var(--compass-color-border-focus);
+}
+@media (forced-colors: active) {
+    .xenon :focus-visible {
+        outline: 2px solid Highlight;
+    }
+}
+@media (max-height: 540px) {
+    .conversation-composer {
+        max-height: 52dvh;
+        overflow-y: auto;
+    }
+}
+
+.transcript-prose pre:focus-visible {
+    outline: var(--compass-border-width-strong) solid
+        var(--compass-color-border-focus);
+    outline-offset: var(--compass-space-2);
+}
+[data-compass-mode="dark"] .transcript-prose pre code span {
+    color: var(--shiki-dark) !important;
+}
+.transcript-prose pre,
+.transcript-prose pre code {
+    font:
+        var(--compass-type-mono-code-font-size)/var(
+                --compass-type-mono-code-line-height
+            )
+            var(--compass-type-mono-code-font-family),
+        monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.x-dialog > header h2 {
+    font-weight: 500;
+}
+.x-dialog > div > p {
+    color: var(--compass-color-text-secondary);
+}
+@media (min-width: 640px) {
+    .model-editor fieldset > div.grid {
+        column-gap: 64px;
     }
 }

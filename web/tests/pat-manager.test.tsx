@@ -36,9 +36,10 @@ test("shows a new token until the user dismisses it", async () => {
     );
     expect(field.value).toBe("secret");
     expect(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Create token" })
-            .disabled
-    ).toBe(true);
+        screen.getByRole("dialog", { name: "Copy your token" })
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole("button", { name: "Create token" })).toBeNull();
     fireEvent.focus(field);
     fireEvent.click(screen.getByRole("button", { name: "Copy token" }));
     expect((await screen.findByRole("status")).textContent).toContain(

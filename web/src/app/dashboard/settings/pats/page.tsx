@@ -1,13 +1,9 @@
 import { redirect } from "next/navigation";
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
+
 import { loadPATPage } from "@/lib/backend";
 import { PATManager, type PATMetadata } from "../../pats/pat-manager";
+
+export const metadata = { title: "Personal access tokens | Xenon" };
 
 export default async function PersonalAccessTokensPage() {
     const { response, now } = await loadPATPage();
@@ -18,20 +14,13 @@ export default async function PersonalAccessTokensPage() {
 
     return (
         <>
-            <h1 className="mb-6 text-2xl font-semibold tracking-tight sm:text-3xl">
-                Personal Access Tokens
+            <h1 className="mb-8 font-editorial text-4xl sm:text-[40px]">
+                Personal access tokens
             </h1>
-            <Card>
-                <CardHeader>
-                    <CardTitle>Manage tokens</CardTitle>
-                    <CardDescription>
-                        Create and manage tokens for direct API access.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <PATManager tokens={tokens} now={now} />
-                </CardContent>
-            </Card>
+            <p className="mb-14 text-muted-foreground">
+                Use a personal access token to make requests to the Xenon API.
+            </p>
+            <PATManager tokens={tokens} now={now} />
         </>
     );
 }

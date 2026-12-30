@@ -1,33 +1,22 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
-
+import { Alert } from "@johnlocke117/compass-ui";
 export default function TokenPageError({ retry }: { retry: () => void }) {
     return (
         <>
-            <h1 className="mb-6 text-2xl font-semibold tracking-tight sm:text-3xl">
-                Personal Access Tokens
+            <h1 className="mb-8 font-editorial text-4xl sm:text-[40px]">
+                Personal access tokens
             </h1>
-            <Card>
-                <CardHeader>
-                    <CardTitle>Could not load personal access tokens</CardTitle>
-                    <CardDescription>
-                        Try loading your tokens again.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <Button type="button" variant="outline" onClick={retry}>
-                        Try again
-                    </Button>
-                </CardContent>
-            </Card>
+            <p className="mb-14 text-muted-foreground">
+                Use a personal access token to make requests to the Xenon API.
+            </p>
+            <Alert
+                tone="error"
+                heading="Couldn’t load your tokens"
+                action={{ label: "Try again", onClick: retry }}
+            >
+                Try again to see the latest token status.
+            </Alert>
         </>
     );
 }
