@@ -1,4 +1,5 @@
 "use client";
+import { Skeleton } from "@johnlocke117/compass-ui";
 
 import { Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -360,6 +361,7 @@ export function Chat({
             <div className="grid shrink-0 gap-1 px-[9px] py-3">
                 <Button
                     type="button"
+                    variant="ghost"
                     className={actionStyle}
                     aria-label={creating ? "Creating chat…" : "New chat"}
                     title={expanded ? undefined : "New chat"}
@@ -398,7 +400,7 @@ export function Chat({
                 aria-hidden={!expanded || undefined}
                 inert={!expanded}
                 className={cn(
-                    "flex min-h-0 flex-1 flex-col border-t pt-3 motion-safe:transition-opacity motion-safe:duration-150",
+                    "flex min-h-0 flex-1 flex-col pt-5 motion-safe:transition-opacity motion-safe:duration-150",
                     expanded
                         ? "opacity-100 motion-safe:delay-75"
                         : "pointer-events-none opacity-0"
@@ -408,7 +410,7 @@ export function Chat({
                     id="saved-conversations-heading"
                     className="mb-2 truncate px-6 text-xs font-semibold text-muted-foreground"
                 >
-                    Conversations
+                    Recents
                 </h2>
                 <div
                     ref={historyScroller}
@@ -444,7 +446,12 @@ export function Chat({
                             role="status"
                             className="px-2 text-sm text-muted-foreground"
                         >
-                            Loading conversations…
+                            <span className="sr-only">
+                                Loading conversations…
+                            </span>
+                            {[1, 2, 3].map((key) => (
+                                <Skeleton key={key} className="my-4 block" />
+                            ))}
                         </p>
                     ) : (
                         sidebarChats.length === 0 && (

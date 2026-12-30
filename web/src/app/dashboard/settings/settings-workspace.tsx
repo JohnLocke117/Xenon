@@ -1,15 +1,13 @@
 "use client";
 
 import { CircleUserRound, Cpu, KeyRound } from "lucide-react";
-import Link from "next/link";
+
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { NavigationItem } from "@johnlocke117/compass-ui";
 import {
     useDesktopWorkspace,
-    workspaceActionClassName,
     workspaceClassName,
-    workspaceLabelClassName,
     workspacePanelClassName,
     WorkspaceNavigationButton,
     WorkspaceSidebar,
@@ -100,41 +98,17 @@ export function SettingsWorkspace({
                             <ul className="grid grid-cols-1 gap-1">
                                 {pages.map(({ href, label, icon: Icon }) => (
                                     <li key={href}>
-                                        <Button
-                                            asChild
-                                            variant="selection"
-                                            className={`${workspaceActionClassName} aria-[current=page]:bg-card aria-[current=page]:font-semibold`}
-                                        >
-                                            <Link
-                                                href={href}
-                                                aria-label={label}
-                                                aria-current={
-                                                    pathname === href
-                                                        ? "page"
-                                                        : undefined
-                                                }
-                                                title={
-                                                    expanded ? undefined : label
-                                                }
-                                                onClick={() =>
-                                                    setDrawerOpen(false)
-                                                }
-                                            >
-                                                <span className="grid size-11 shrink-0 place-items-center">
-                                                    <Icon
-                                                        size={18}
-                                                        aria-hidden="true"
-                                                    />
-                                                </span>
-                                                <span
-                                                    className={workspaceLabelClassName(
-                                                        expanded
-                                                    )}
-                                                >
-                                                    {label}
-                                                </span>
-                                            </Link>
-                                        </Button>
+                                        <NavigationItem
+                                            aria-label={label}
+                                            href={href}
+                                            current={pathname === href}
+                                            label={label}
+                                            icon={<Icon />}
+                                            layout={
+                                                expanded ? "standard" : "rail"
+                                            }
+                                            onClick={() => setDrawerOpen(false)}
+                                        />
                                     </li>
                                 ))}
                             </ul>
@@ -153,7 +127,7 @@ export function SettingsWorkspace({
                     key={pathname}
                     className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
                 >
-                    <div className="mx-auto w-full max-w-4xl px-4 pt-16 pb-8 md:px-8 md:py-8">
+                    <div className="mx-auto w-full max-w-[864px] px-4 pt-16 pb-8 md:px-8 md:py-20">
                         {children}
                     </div>
                 </div>

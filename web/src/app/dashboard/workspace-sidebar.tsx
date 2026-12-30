@@ -1,17 +1,17 @@
 "use client";
 
-import { PanelLeft, X } from "lucide-react";
+import { PanelLeft } from "lucide-react";
 import { useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/button";
-import { Drawer } from "@/components/ui/drawer";
+import { Drawer } from "@johnlocke117/compass-ui";
 import { XenonIcon } from "@/components/xenon-icon";
 import { cn } from "@/lib/utils";
 import { SidebarAccount } from "./sidebar-account";
 
 export const workspaceClassName =
-    "flex h-dvh min-w-0 bg-background text-foreground md:gap-3 md:p-3";
+    "flex h-dvh min-w-0 bg-background text-foreground";
 export const workspacePanelClassName =
-    "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:rounded-panel md:border";
+    "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background";
 export const workspaceActionClassName =
     "relative h-11 w-full justify-start gap-0 overflow-hidden p-0";
 
@@ -99,7 +99,7 @@ export function WorkspaceSidebar({
             aria-label={settings ? "Settings" : "Workspace"}
             className="flex h-full min-h-0 flex-col"
         >
-            <div className="flex shrink-0 items-center justify-between border-b px-[9px] py-2">
+            <div className="flex shrink-0 items-center justify-between px-2.5 py-3">
                 {desktop ? (
                     <Button
                         type="button"
@@ -115,7 +115,7 @@ export function WorkspaceSidebar({
                     >
                         <span className="relative grid size-11 shrink-0 place-items-center">
                             <XenonIcon
-                                size={24}
+                                size={32}
                                 className={cn(
                                     "motion-safe:transition-opacity",
                                     !expanded &&
@@ -135,7 +135,7 @@ export function WorkspaceSidebar({
                         <span
                             className={cn(
                                 labelStyle,
-                                "text-base font-semibold tracking-tight"
+                                "font-editorial text-2xl"
                             )}
                         >
                             Xenon
@@ -144,28 +144,12 @@ export function WorkspaceSidebar({
                             size={17}
                             aria-hidden="true"
                             className={cn(
-                                "ms-auto me-3 shrink-0 opacity-0 motion-safe:transition-opacity",
-                                expanded &&
-                                    "group-hover:opacity-100 group-focus-visible:opacity-100"
+                                "ms-auto me-3 shrink-0 motion-safe:transition-opacity",
+                                !expanded && "hidden"
                             )}
                         />
                     </Button>
-                ) : (
-                    <>
-                        <span className="flex items-center gap-2.5 ps-3 text-base font-semibold tracking-tight">
-                            <XenonIcon size={24} /> Xenon
-                        </span>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Close navigation"
-                            onClick={onClose}
-                        >
-                            <X size={18} aria-hidden="true" />
-                        </Button>
-                    </>
-                )}
+                ) : null}
             </div>
             {children}
             <SidebarAccount
@@ -178,21 +162,28 @@ export function WorkspaceSidebar({
     return desktop ? (
         <aside
             className={cn(
-                "hidden min-h-0 shrink-0 border border-card bg-muted md:block motion-safe:transition-[width,border-radius] motion-safe:duration-200 motion-safe:ease-out",
-                expanded ? "w-64 rounded-panel lg:w-72" : "w-16 rounded-surface"
+                "hidden min-h-0 shrink-0 bg-[var(--compass-color-bg-sidebar)] md:block motion-safe:transition-[width,border-radius] motion-safe:duration-200 motion-safe:ease-out",
+                expanded ? "w-[264px]" : "w-[68px]"
             )}
         >
             {sidebar}
         </aside>
     ) : (
-        <Drawer
-            id="workspace-drawer"
-            label={drawerLabel}
+        <Drawer.Root
             open={drawerOpen}
-            onClose={onClose}
-            className="bg-muted"
+            onOpenChange={(v) => {
+                if (!v) onClose();
+            }}
         >
-            {sidebar}
-        </Drawer>
+            <Drawer.Content
+                id="workspace-drawer"
+                heading={drawerLabel}
+                placement="left"
+                dismissLabel="Close navigation"
+                className="workspace-drawer"
+            >
+                {sidebar}
+            </Drawer.Content>
+        </Drawer.Root>
     );
 }

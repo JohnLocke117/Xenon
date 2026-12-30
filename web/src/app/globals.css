@@ -8,6 +8,7 @@
 @source "../../node_modules/@streamdown/math/dist/*.js";
 
 @theme inline {
+    --font-editorial: var(--compass-type-heading-page-font-family), serif;
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --color-card: var(--card);
@@ -40,4 +41,15 @@
     * {
         border-color: var(--border);
     }
+}
+
+[data-initials]::before {
+    content: attr(data-initials);
+}
+.workspace-drawer.workspace-drawer {
+    background: var(--compass-color-bg-sidebar);
+}
+.workspace-drawer > div {
+    min-height: 0;
+    flex: 1;
 }

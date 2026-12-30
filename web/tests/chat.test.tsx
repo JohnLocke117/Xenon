@@ -302,7 +302,7 @@ test("creates a chat, streams a saved turn, stops it, and reopens the partial ou
     });
     await screen.findByText("Saved partial");
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-    expect(screen.queryByRole("region", { name: "Conversations" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Recents" })).toBeNull();
     const rail = within(screen.getByRole("navigation", { name: "Workspace" }));
     expect(rail.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(
@@ -695,7 +695,7 @@ test("loads more chats from the history scroller and retries failed pages", asyn
 
     render(<Chat initialChatId={null} profileName="Alice" />);
     const current = await screen.findByRole("button", { name: saved.title });
-    const history = screen.getByRole("region", { name: "Conversations" });
+    const history = screen.getByRole("region", { name: "Recents" });
     expect(root).toBeInstanceOf(HTMLDivElement);
     expect(history.contains(root as HTMLDivElement)).toBe(true);
     act(() => {
@@ -736,15 +736,13 @@ test("opens the profile logout menu and returns keyboard focus on Escape", async
     await screen.findByText("No saved conversations yet.");
     const profile = screen.getByRole("button", { name: "User profile: Alice" });
     expect(profile.textContent).toBe("Alice");
-    fireEvent.click(profile);
-    const logout = screen.getByRole<HTMLButtonElement>("button", {
-        name: "Log out",
-    });
-    expect(logout.form?.id).toBe("logout");
+    fireEvent.keyDown(profile, { key: "ArrowDown" });
+    const logout = await screen.findByRole("menuitem", { name: "Log out" });
+    await waitFor(() => expect(document.activeElement).toBe(logout));
     expect(document.activeElement).toBe(logout);
     fireEvent.keyDown(logout, { key: "Escape" });
-    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
-    expect(document.activeElement).toBe(profile);
+    expect(screen.queryByRole("menuitem", { name: "Log out" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(profile));
 });
 
 test("reloads durable output when the stream ends before a terminal event", async () => {
