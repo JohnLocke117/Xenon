@@ -1,8 +1,13 @@
 import { Fragment, useEffect, useState, type CSSProperties } from "react";
-import { code, type HighlightResult } from "@streamdown/code";
+import { createCodePlugin, type HighlightResult } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";
 import { Streamdown } from "streamdown";
 import { Button } from "@johnlocke117/compass-ui";
+
+// The default GitHub red falls below 4.5:1 on Compass's subtle surface.
+const code = createCodePlugin({
+    themes: ["github-light-high-contrast", "github-dark-high-contrast"],
+});
 function CodeSample({
     source,
     language,
